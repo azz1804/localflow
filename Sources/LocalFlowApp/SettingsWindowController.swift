@@ -98,6 +98,8 @@ final class LocalFlowHubModel: ObservableObject {
     var installUpdateHandler: ((LocalFlowAvailableUpdate) -> Void)?
 
     private var statusTask: Task<Void, Never>?
+    /// Includes dictations whose transcript expired; statistics use these.
+    private var historyMetrics: [DictationMetric] = []
 
     var filteredHistoryRecords: [DictationRecord] {
         let query = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,12 +138,14 @@ final class LocalFlowHubModel: ObservableObject {
         configuration: AppConfiguration,
         dictionary: PersonalDictionary,
         historyRecords: [DictationRecord],
+        historyMetrics: [DictationMetric],
         diagnosticInfo: LocalFlowDiagnosticInfo
     ) {
         self.configuration = configuration
         apiKey = configuration.openAIAPIKey ?? ""
         self.historyRecords = historyRecords
-        insights = DictationInsightsCalculator.make(records: historyRecords)
+        self.historyMetrics = historyMetrics
+        insights = DictationInsightsCalculator.make(metrics: historyMetrics)
         self.diagnosticInfo = diagnosticInfo
         termsText = dictionary.terms.joined(separator: "\n")
         replacementsText = dictionary.replacements
@@ -157,7 +161,9 @@ final class LocalFlowHubModel: ObservableObject {
     func insertHistoryRecord(_ record: DictationRecord) {
         historyRecords.removeAll { $0.id == record.id }
         historyRecords.insert(record, at: 0)
-        insights = DictationInsightsCalculator.make(records: historyRecords)
+        historyMetrics.removeAll { $0.id == record.id }
+        historyMetrics.insert(DictationMetric(record: record), at: 0)
+        insights = DictationInsightsCalculator.make(metrics: historyMetrics)
         selectedHistoryID = record.id
     }
 
@@ -231,6 +237,7 @@ final class LocalFlowHubModel: ObservableObject {
         switch clearHistoryHandler?() ?? .success(()) {
         case .success:
             historyRecords = []
+            historyMetrics = []
             selectedHistoryID = nil
             insights = .empty
             showStatus("History cleared")
@@ -247,7 +254,6 @@ final class LocalFlowHubModel: ObservableObject {
 
     func refresh() {
         refreshHandler?()
-        showStatus("Data refreshed")
     }
 
     func retryHotkeys() {
@@ -371,6 +377,7 @@ final class SettingsWindowController: NSWindowController {
         configuration: AppConfiguration,
         dictionary: PersonalDictionary,
         historyRecords: [DictationRecord],
+        historyMetrics: [DictationMetric],
         envSource: URL?,
         dictionarySource: URL?,
         historyURL: URL,
@@ -381,6 +388,7 @@ final class SettingsWindowController: NSWindowController {
             configuration: configuration,
             dictionary: dictionary,
             historyRecords: historyRecords,
+            historyMetrics: historyMetrics,
             diagnosticInfo: diagnosticInfo
         )
     }
@@ -391,6 +399,10 @@ final class SettingsWindowController: NSWindowController {
 
     func insertHistoryRecord(_ record: DictationRecord) {
         model.insertHistoryRecord(record)
+    }
+
+    func showHistoryLoadError(_ message: String?) {
+        model.showStatus(message ?? "History loaded", isError: message != nil)
     }
 
     func showInsertionOutcome(_ outcome: TextInsertionOutcome) {

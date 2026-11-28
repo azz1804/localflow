@@ -36,7 +36,7 @@ final class EnvLoaderTests: XCTestCase {
         ])
 
         XCTAssertTrue(configuration.isOpenAIConfigured)
-        XCTAssertEqual(configuration.transcriptionModel, "gpt-4o-mini-transcribe")
+        XCTAssertEqual(configuration.transcriptionModel, "gpt-transcribe")
         XCTAssertEqual(configuration.transcriptionLanguage, "fr")
         XCTAssertFalse(configuration.enablePolish)
         XCTAssertTrue(configuration.enablePromptMode)
@@ -64,7 +64,7 @@ final class EnvLoaderTests: XCTestCase {
     func testConfigurationCanRoundTripThroughEnvFile() {
         let configuration = AppConfiguration(
             openAIAPIKey: "sk-test",
-            transcriptionModel: "gpt-4o-transcribe",
+            transcriptionModel: "gpt-4o-mini-transcribe-2025-12-15",
             transcriptionLanguage: "fr",
             enablePolish: false,
             polishModel: "gpt-4o-mini",
@@ -86,6 +86,26 @@ final class EnvLoaderTests: XCTestCase {
         let roundTripped = AppConfiguration(env: parsed)
 
         XCTAssertEqual(roundTripped, configuration)
+    }
+
+    func testRetiredTranscriptionModelsAreUpgradedOnLoad() {
+        XCTAssertEqual(AppConfiguration().transcriptionModel, "gpt-transcribe")
+        for retired in ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", " GPT-4o-Transcribe "] {
+            XCTAssertEqual(
+                AppConfiguration(env: ["TRANSCRIPTION_MODEL": retired]).transcriptionModel,
+                "gpt-transcribe",
+                retired
+            )
+        }
+        XCTAssertEqual(
+            AppConfiguration(env: ["TRANSCRIPTION_MODEL": "gpt-4o-mini-transcribe-2025-12-15"])
+                .transcriptionModel,
+            "gpt-4o-mini-transcribe-2025-12-15"
+        )
+        XCTAssertEqual(
+            AppConfiguration(env: ["TRANSCRIPTION_MODEL": "whisper-1"]).transcriptionModel,
+            "whisper-1"
+        )
     }
 
     func testBluetoothInputProtectionDefaultsToEnabled() {

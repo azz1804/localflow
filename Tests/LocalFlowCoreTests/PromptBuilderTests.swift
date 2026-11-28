@@ -17,6 +17,26 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Language hint: fr"))
     }
 
+    func testTranscriptionKeywordsPutUserTermsFirstWithoutDuplicates() {
+        let keywords = PromptBuilder.transcriptionKeywords(
+            dictionary: PersonalDictionary(terms: ["Weespy", "claude", "Decodo"], replacements: [:])
+        )
+
+        XCTAssertEqual(Array(keywords.prefix(3)), ["Weespy", "claude", "Decodo"])
+        XCTAssertFalse(keywords.contains("Claude"))
+        XCTAssertTrue(keywords.contains("Claude Code"))
+        XCTAssertTrue(keywords.contains("SaaS"))
+        XCTAssertEqual(
+            keywords.count,
+            Set(keywords.map { $0.lowercased() }).count
+        )
+    }
+
+    func testDisplayNameDropsInvisibleDirectionMarks() {
+        let app = TargetApplicationInfo(localizedName: "\u{200E}WhatsApp", bundleIdentifier: "net.whatsapp.WhatsApp")
+        XCTAssertEqual(app.displayName, "WhatsApp")
+    }
+
     func testPolishPromptForMessagingKeepsCasualStyle() {
         let prompt = PromptBuilder.polishSystemPrompt(
             targetApplication: TargetApplicationInfo(localizedName: "Telegram", bundleIdentifier: "org.telegram.desktop")
@@ -47,6 +67,10 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(systemPrompt.contains("light technical vocabulary"))
         XCTAssertTrue(systemPrompt.contains("never invent facts, tools, technologies"))
         XCTAssertTrue(systemPrompt.contains("human voice, emotional intensity, priorities"))
+        XCTAssertTrue(systemPrompt.contains("a doubt stays a doubt and a firm requirement stays firm"))
+        XCTAssertTrue(systemPrompt.contains("keep the user's own words whenever they carry meaning"))
+        XCTAssertTrue(systemPrompt.contains("what the user left open stays open"))
+        XCTAssertTrue(systemPrompt.contains("Never soften what the user stresses"))
         XCTAssertTrue(systemPrompt.contains("Never force a template or fixed headings"))
         XCTAssertTrue(systemPrompt.contains("enough detail to act but no padding"))
         XCTAssertTrue(systemPrompt.contains("translate reported behavior into testable outcomes"))

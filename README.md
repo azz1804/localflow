@@ -12,13 +12,13 @@ LocalFlow is a local macOS dictation app inspired by Wispr Flow. It records audi
 - Toggle hotkey: `Fn+Space`.
 - `Escape` cancels the active recording without transcribing or pasting it.
 - Local temporary audio recording, deleted after transcription.
-- OpenAI transcription with French defaults and mixed English vocabulary support.
+- OpenAI transcription with `gpt-transcribe` and French defaults. Dictionary terms and common tech names (Claude, Opus, Sonnet, SaaS, Vercel…) are sent as `keywords`, so English words inside French sentences keep their spelling. `.env` files that still name `gpt-4o-mini-transcribe` or `gpt-4o-transcribe`, which OpenAI retires on 2027-02-26, are upgraded on load. Recordings under 0.6 s are discarded, because models invent text on them.
 - Prompt Mode turns spoken notes into the clear, actionable prompt a receiving AI would genuinely want: natural prose for simple requests and only as much structure and technical precision as the content actually needs.
 - Mail Mode turns a dictation into a complete ready-to-paste email while preserving the user's voice and technical vocabulary. It detects explicit intent such as corporate, formal, relaxed, chill, warm, or direct; without a cue it defaults to a natural human tone rather than corporate language.
 - App-aware prompt hints for Terminal/Codex, Cursor, WhatsApp and Telegram.
 - Local editable dictionary and replacement rules.
 - Automatic paste into native and custom editors, including Electron-based apps, through a protected temporary clipboard.
-- Local text-only history with retention pruning.
+- Local text-only history with retention pruning; word counts for statistics outlive expired transcripts.
 - Bounded retries for temporary network, rate-limit and OpenAI service errors.
 - Automatic update checks with an in-app “Mise à jour” action that preserves local settings, dictionary, and history.
 
@@ -164,7 +164,7 @@ Open it from `LF > Open LocalFlow`.
 
 - `Home`: see LocalFlow status, shortcut guidance, key metrics, weekly activity and recent transcripts.
 - `History`: search and browse transcripts grouped by day, inspect raw/final text, copy an item or clear local history.
-- `Words & Stats`: track total words, dictation speed, voice time, estimated time saved, streaks and top applications.
+- `Words & Stats`: track lifetime words, dictation speed, voice time, estimated time saved, streaks, typical dictation length, this week versus the previous one, top applications and the share of each output mode.
 - `Dictionary`: edit vocabulary terms and replacement rules. Terms are one per line. Replacements use `spoken phrase = final text`.
 - `Settings`: choose Raw, Prompt, or Mail output; edit the OpenAI key, models, language, hotkeys, double-clap control, clipboard restore and history retention.
 - `Diagnostics`: inspect hotkey status, permissions, file paths and logs, or restart the hotkey engine.

@@ -187,7 +187,7 @@ struct LocalFlowSettingsView: View {
                         label: "Transcription model",
                         help: "OpenAI audio transcription model."
                     ) {
-                        TextField("gpt-4o-mini-transcribe", text: $model.configuration.transcriptionModel)
+                        TextField(AppConfiguration.defaultTranscriptionModel, text: $model.configuration.transcriptionModel)
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 260)
                     }
@@ -323,7 +323,7 @@ struct LocalFlowSettingsView: View {
                 ) {
                     HubSettingRow(
                         label: "History retention",
-                        help: "Number of days transcripts remain in local history. Use 0 to keep them forever."
+                        help: "Number of days transcripts remain in local history. Use 0 to keep them forever. Word counts for statistics are kept without the text."
                     ) {
                         HStack(spacing: 7) {
                             TextField(

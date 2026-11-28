@@ -74,6 +74,10 @@ public enum HistoryStoreError: LocalizedError {
 /// kept as a backwards-compatible mirror and is imported whenever an older build
 /// changes it. Invalid legacy lines are never discarded by a maintenance pass:
 /// they are moved byte-for-byte to `history.recovery.jsonl` before a rewrite.
+///
+/// Each record also gets a text-free `DictationMetric` row. Retention pruning
+/// deletes transcripts but keeps those rows, so lifetime statistics and orb
+/// progression do not shrink as old dictations expire. `clear()` erases both.
 public final class HistoryStore {
     private static let processWideStorageLock = NSLock()
 
@@ -89,6 +93,7 @@ public final class HistoryStore {
     private var database: OpaquePointer?
     private var synchronizedLegacySignature: LegacyFileSignature?
     private var legacyHasMalformedLines = false
+    private var metricsBackfilled = false
 
     public init(url: URL) {
         self.url = url
@@ -162,6 +167,15 @@ public final class HistoryStore {
                 return []
             }
             return try queryLocked(database: database, limit: limit, offset: 0)
+        }
+    }
+
+    /// Statistics for every dictation saved since metrics began, including
+    /// those whose transcript expired. Newest-first.
+    public func loadMetrics() throws -> [DictationMetric] {
+        try withProcessLock {
+            let database = try readyDatabaseLocked()
+            return try queryMetricsLocked(database: database)
         }
     }
 
@@ -272,6 +286,16 @@ public final class HistoryStore {
             )
             try executeLocked(
                 """
+                CREATE TABLE IF NOT EXISTS dictation_metrics (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    created_at REAL NOT NULL,
+                    payload BLOB NOT NULL
+                );
+                """,
+                database: opened
+            )
+            try executeLocked(
+                """
                 CREATE TABLE IF NOT EXISTS storage_metadata (
                     key TEXT PRIMARY KEY NOT NULL,
                     value TEXT NOT NULL
@@ -290,9 +314,35 @@ public final class HistoryStore {
             // the idempotent maintenance operation is applied immediately after.
             try synchronizeLegacyJSONContentsLocked(into: database)
             try recoverInterruptedMaintenanceLocked(database: database)
+            if !metricsBackfilled {
+                try backfillMetricsLocked(database: database)
+                metricsBackfilled = true
+            }
         }
         try hardenStoragePermissionsLocked()
         return database
+    }
+
+    /// Adds metrics for records saved before metrics existed, or for a record
+    /// whose metric insert was interrupted. The caller holds the storage lock.
+    private func backfillMetricsLocked(database: OpaquePointer) throws {
+        let statement = try prepareLocked(
+            """
+            SELECT r.payload FROM dictation_records r
+            WHERE NOT EXISTS (SELECT 1 FROM dictation_metrics m WHERE m.id = r.id);
+            """,
+            database: database
+        )
+        defer { sqlite3_finalize(statement) }
+        let missing: [DictationRecord] = try decodePayloadsLocked(statement, database: database)
+        guard !missing.isEmpty else {
+            return
+        }
+        try transactionLocked(database: database) {
+            for record in missing {
+                try insertMetricLocked(DictationMetric(record: record), database: database)
+            }
+        }
     }
 
     /// The caller must hold the stable storage lock.
@@ -339,7 +389,35 @@ public final class HistoryStore {
         sqlite3_bind_double(statement, 2, record.createdAt.timeIntervalSince1970)
         try bindBlobLocked(encoded, index: 3, statement: statement, database: database)
         try stepDoneLocked(statement, database: database)
-        return sqlite3_changes(database) > 0
+        guard sqlite3_changes(database) > 0 else {
+            return false
+        }
+        // OR IGNORE keeps a job retried after its transcript expired from
+        // being counted twice.
+        try insertMetricLocked(DictationMetric(record: record), database: database)
+        return true
+    }
+
+    private func insertMetricLocked(_ metric: DictationMetric, database: OpaquePointer) throws {
+        let statement = try prepareLocked(
+            "INSERT OR IGNORE INTO dictation_metrics(id, created_at, payload) VALUES (?, ?, ?);",
+            database: database
+        )
+        defer { sqlite3_finalize(statement) }
+
+        try bindTextLocked(metric.id.uuidString, index: 1, statement: statement, database: database)
+        sqlite3_bind_double(statement, 2, metric.createdAt.timeIntervalSince1970)
+        try bindBlobLocked(try encoder.encode(metric), index: 3, statement: statement, database: database)
+        try stepDoneLocked(statement, database: database)
+    }
+
+    private func queryMetricsLocked(database: OpaquePointer) throws -> [DictationMetric] {
+        let statement = try prepareLocked(
+            "SELECT payload FROM dictation_metrics ORDER BY created_at DESC, id ASC;",
+            database: database
+        )
+        defer { sqlite3_finalize(statement) }
+        return try decodePayloadsLocked(statement, database: database)
     }
 
     private func containsLocked(id: UUID, database: OpaquePointer) throws -> Bool {
@@ -442,11 +520,14 @@ public final class HistoryStore {
             sqlite3_bind_int64(statement, 2, sqlite3_int64(max(0, offset)))
         }
 
-        var records: [DictationRecord] = []
-        if let limit {
-            records.reserveCapacity(min(limit, 4_096))
-        }
+        return try decodePayloadsLocked(statement, database: database)
+    }
 
+    private func decodePayloadsLocked<Value: Decodable>(
+        _ statement: OpaquePointer,
+        database: OpaquePointer
+    ) throws -> [Value] {
+        var values: [Value] = []
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_ROW:
@@ -457,11 +538,11 @@ public final class HistoryStore {
                 let data = Data(bytes: bytes, count: length)
                 // A damaged row must not prevent LocalFlow from launching or make
                 // every healthy transcript inaccessible.
-                if let record = try? decoder.decode(DictationRecord.self, from: data) {
-                    records.append(record)
+                if let value = try? decoder.decode(Value.self, from: data) {
+                    values.append(value)
                 }
             case SQLITE_DONE:
-                return records
+                return values
             default:
                 throw sqliteErrorLocked(database)
             }
@@ -667,6 +748,7 @@ public final class HistoryStore {
         case .clear:
             try transactionLocked(database: database) {
                 try executeLocked("DELETE FROM dictation_records;", database: database)
+                try executeLocked("DELETE FROM dictation_metrics;", database: database)
             }
             try writeAtomicallyLocked(Data(), to: url)
             try writeAtomicallyLocked(Data(), to: recoveryURL)

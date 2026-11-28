@@ -40,9 +40,9 @@ struct LocalFlowHomeView: View {
 
                 LazyVGrid(columns: columns, spacing: 12) {
                     HubMetricCard(
-                        title: "Words dictated",
+                        title: "Words produced",
                         value: HubFormat.compact(model.insights.totalWords),
-                        caption: "All time",
+                        caption: HubFormat.trackingSince(model.insights.firstDictationAt),
                         symbol: "textformat.abc",
                         tint: .primary.opacity(0.68)
                     )
@@ -56,7 +56,7 @@ struct LocalFlowHomeView: View {
                     HubMetricCard(
                         title: "Time saved",
                         value: HubFormat.duration(model.insights.estimatedTimeSavedSeconds),
-                        caption: "vs. typing at 40 WPM",
+                        caption: "estimate · vs. typing at 40 WPM",
                         symbol: "hourglass.bottomhalf.filled",
                         tint: .primary.opacity(0.68)
                     )
@@ -2175,7 +2175,7 @@ struct LocalFlowInsightsView: View {
                 HubPageHeader(
                     eyebrow: "Your voice in numbers",
                     title: "Words & Stats",
-                    subtitle: "A private overview calculated from your local transcript history"
+                    subtitle: "Word counts are kept when transcripts expire · \(HubFormat.trackingSince(model.insights.firstDictationAt))"
                 )
 
                 LazyVGrid(columns: columns, spacing: 14) {
@@ -2189,7 +2189,7 @@ struct LocalFlowInsightsView: View {
                     HubMetricCard(
                         title: "Average speed",
                         value: "\(Int(model.insights.averageWordsPerMinute.rounded())) WPM",
-                        caption: "across recorded sessions",
+                        caption: "transcribed words · timed sessions",
                         symbol: "gauge.with.dots.needle.67percent",
                         tint: HubPalette.blue
                     )
@@ -2203,7 +2203,7 @@ struct LocalFlowInsightsView: View {
                     HubMetricCard(
                         title: "Time saved",
                         value: HubFormat.duration(model.insights.estimatedTimeSavedSeconds),
-                        caption: "estimated typing time",
+                        caption: "estimate · vs. typing at 40 WPM",
                         symbol: "bolt.fill",
                         tint: .orange
                     )
@@ -2215,9 +2215,9 @@ struct LocalFlowInsightsView: View {
                         tint: .green
                     )
                     HubMetricCard(
-                        title: "Longest thought",
-                        value: "\(model.insights.longestDictationWords)",
-                        caption: "words in one dictation",
+                        title: "Typical dictation",
+                        value: "\(Int(model.insights.medianDictationWords.rounded())) words",
+                        caption: "median · longest \(HubFormat.number(model.insights.longestDictationWords)) words",
                         symbol: "quote.bubble.fill",
                         tint: .pink
                     )
@@ -2230,7 +2230,12 @@ struct LocalFlowInsightsView: View {
                         .frame(width: 280)
                 }
 
-                topApplications
+                HStack(alignment: .top, spacing: 16) {
+                    topApplications
+                        .frame(maxWidth: .infinity)
+                    modeBreakdown
+                        .frame(width: 280)
+                }
             }
             .padding(.horizontal, 30)
             .padding(.top, 34)
@@ -2241,12 +2246,16 @@ struct LocalFlowInsightsView: View {
     private var activityTrend: some View {
         HubCard {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("14-day activity")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                    Text("Your daily dictated word count")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("14-day activity")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                        Text("Your daily dictated word count")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    weekComparison
                 }
 
                 Chart(model.insights.dailyStats) { stat in
@@ -2254,7 +2263,7 @@ struct LocalFlowInsightsView: View {
                         x: .value("Date", stat.date, unit: .day),
                         y: .value("Words", stat.words)
                     )
-                    .interpolationMethod(.catmullRom)
+                    .interpolationMethod(.monotone)
                     .foregroundStyle(
                         LinearGradient(
                             colors: [
@@ -2270,14 +2279,14 @@ struct LocalFlowInsightsView: View {
                         x: .value("Date", stat.date, unit: .day),
                         y: .value("Words", stat.words)
                     )
-                    .interpolationMethod(.catmullRom)
+                    .interpolationMethod(.monotone)
                     .foregroundStyle(HubPalette.purple)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 }
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .day, count: 2)) {
                         AxisValueLabel(format: .dateTime.day().month(.abbreviated))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.primary.opacity(0.42))
                         AxisGridLine()
                             .foregroundStyle(.clear)
                     }
@@ -2285,7 +2294,7 @@ struct LocalFlowInsightsView: View {
                 .chartYAxis {
                     AxisMarks(position: .leading) {
                         AxisValueLabel()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.primary.opacity(0.42))
                         AxisGridLine()
                             .foregroundStyle(HubPalette.border)
                     }
@@ -2293,6 +2302,38 @@ struct LocalFlowInsightsView: View {
                 .frame(height: 220)
             }
         }
+    }
+
+    private var weekComparison: some View {
+        let recent = model.insights.recentWeekWords
+        let previous = model.insights.previousWeekWords
+        let change = previous > 0
+            ? Int((Double(recent - previous) / Double(previous) * 100).rounded())
+            : nil
+
+        return VStack(alignment: .trailing, spacing: 4) {
+            Text("\(HubFormat.number(recent)) words")
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+            HStack(spacing: 4) {
+                if let change, change != 0 {
+                    Image(systemName: change > 0 ? "arrow.up.right" : "arrow.down.right")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                Text(weekComparisonCaption(change: change, hasRecentWords: recent > 0))
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func weekComparisonCaption(change: Int?, hasRecentWords: Bool) -> String {
+        guard let change else {
+            return hasRecentWords ? "last 7 days · none the week before" : "last 7 days"
+        }
+        let sign = change > 0 ? "+" : ""
+        return "last 7 days · \(sign)\(change)% vs previous 7"
     }
 
     private var voiceEquivalent: some View {
@@ -2393,6 +2434,59 @@ struct LocalFlowInsightsView: View {
                                                 endPoint: .trailing
                                             )
                                         )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var modeBreakdown: some View {
+        HubCard {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("How you dictate")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                    Text("Share of words produced per mode")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                if model.insights.modeBreakdown.isEmpty {
+                    HubEmptyState(
+                        symbol: "slider.horizontal.3",
+                        title: "No mode data yet",
+                        message: "Mode usage appears after your first dictations."
+                    )
+                    .frame(height: 120)
+                } else {
+                    let total = Double(max(1, model.insights.totalWords))
+                    VStack(spacing: 13) {
+                        ForEach(model.insights.modeBreakdown) { stat in
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(HubPalette.blue.opacity(0.1))
+                                    Image(systemName: stat.mode.systemSymbolName)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(HubPalette.blue)
+                                }
+                                .frame(width: 32, height: 32)
+
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack {
+                                        Text(stat.mode.compactDisplayName)
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Spacer()
+                                        Text("\(Int((Double(stat.words) / total * 100).rounded()))% · \(HubFormat.number(stat.dictations)) dictations")
+                                            .font(.system(size: 10, weight: .medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    ProgressView(value: Double(stat.words), total: total)
+                                        .tint(HubPalette.blue)
                                 }
                             }
                         }
@@ -2536,6 +2630,13 @@ enum HubFormat {
         let hours = Int(seconds / 3_600)
         let minutes = Int((seconds.truncatingRemainder(dividingBy: 3_600)) / 60)
         return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+    }
+
+    static func trackingSince(_ date: Date?) -> String {
+        guard let date else {
+            return "No dictations yet"
+        }
+        return "since \(date.formatted(.dateTime.day().month(.abbreviated)))"
     }
 
     static func preciseDuration(_ seconds: TimeInterval) -> String {
