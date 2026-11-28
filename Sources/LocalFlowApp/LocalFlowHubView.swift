@@ -51,6 +51,7 @@ struct LocalFlowHubView: View {
         }
         .frame(minWidth: 940, minHeight: 640)
         .background(HubPalette.canvas)
+        .environment(\.colorScheme, .dark)
         .animation(
             reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86),
             value: model.selectedSection
@@ -218,10 +219,9 @@ private struct HubSidebar: View {
                 .padding(.top, 34)
                 .padding(.horizontal, 20)
 
-            Text("YOUR VOICE WORKSPACE")
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.3))
+            Text("Workspace")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.42))
                 .padding(.top, 26)
                 .padding(.bottom, 10)
                 .padding(.horizontal, 22)
@@ -262,35 +262,28 @@ private struct HubSidebar: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 20)
         }
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.075, green: 0.078, blue: 0.11),
-                    Color(red: 0.045, green: 0.047, blue: 0.068)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(HubPalette.sidebar)
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(.white.opacity(0.07))
+                .fill(.white.opacity(0.06))
                 .frame(width: 1)
         }
     }
 
     private var brand: some View {
         HStack(spacing: 12) {
-            LocalFlowBrandLogo(diameter: 44)
-                .shadow(
-                    color: HubPalette.purple.opacity(0.28),
-                    radius: 10,
-                    y: 4
-                )
+            GlassOrbView(
+                theme: OrbEvolution.progression(
+                    forWords: model.insights.totalWords,
+                    overrideID: model.configuration.orbThemeOverride
+                ).theme,
+                diameter: 42,
+                isAnimating: model.isHubAnimationActive
+            )
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("LocalFlow")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                 Text("Private dictation")
                     .font(.system(size: 11, weight: .medium))
@@ -305,8 +298,8 @@ private struct HubSidebar: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "mic.fill")
-                    .foregroundStyle(HubPalette.purple)
-                Text("Ready")
+                    .foregroundStyle(.white.opacity(0.6))
+                Text("Ready to listen")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
@@ -325,12 +318,12 @@ private struct HubSidebar: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.white.opacity(0.055))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.white.opacity(0.035))
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(.white.opacity(0.07), lineWidth: 0.75)
         }
     }
 }
@@ -348,41 +341,31 @@ private struct HubSidebarButton: View {
                 Image(systemName: section.symbol)
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 22)
-                    .foregroundStyle(isSelected ? .white : .white.opacity(0.52))
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.5))
 
                 Text(section.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? .white : .white.opacity(0.62))
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.66))
 
                 Spacer()
             }
             .padding(.horizontal, 12)
-            .frame(height: 40)
+            .frame(height: 36)
             .background {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? AnyShapeStyle(
-                                LinearGradient(
-                                    colors: [
-                                        .white.opacity(0.105),
-                                        .white.opacity(0.075)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            : AnyShapeStyle(Color.white.opacity(isHovering ? 0.055 : 0))
-                    )
-            }
-            .overlay(alignment: .leading) {
                 if isSelected {
-                    Capsule()
-                        .fill(HubPalette.purple.opacity(0.9))
-                        .frame(width: 2, height: 18)
-                        .offset(x: -3)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color(white: 0.115))
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .stroke(.white.opacity(0.07), lineWidth: 0.75)
+                        }
+                } else {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(isHovering ? 0.045 : 0))
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
@@ -418,7 +401,8 @@ struct HubPageHeader<Trailing: View>: View {
                 }
 
                 Text(title)
-                    .font(.system(size: 29, weight: .semibold))
+                    .font(.system(size: 26, weight: .medium))
+                    .tracking(-0.6)
                     .foregroundStyle(.primary)
 
                 Text(subtitle)
@@ -455,7 +439,13 @@ struct HubCard<Content: View>: View {
                             cornerRadius: HubRadius.card,
                             style: .continuous
                         )
-                        .fill(HubPalette.card)
+                        .fill(
+                            LinearGradient(
+                                colors: [HubPalette.cardTop, HubPalette.cardBottom],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
 
                         if let hoverLocation {
                             RadialGradient(
@@ -484,7 +474,7 @@ struct HubCard<Content: View>: View {
                             style: .continuous
                         )
                     )
-                    .shadow(color: .black.opacity(0.06), radius: 16, y: 7)
+                    .shadow(color: .black.opacity(0.45), radius: 22, y: 14)
                 }
             }
             .overlay {
@@ -492,8 +482,15 @@ struct HubCard<Content: View>: View {
                     cornerRadius: HubRadius.card,
                     style: .continuous
                 )
-                .stroke(
-                    Color.primary.opacity(hoverLocation == nil ? 0.07 : 0.12),
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(hoverLocation == nil ? 0.1 : 0.15),
+                            .white.opacity(hoverLocation == nil ? 0.045 : 0.08)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
                     lineWidth: 0.75
                 )
             }
@@ -529,11 +526,18 @@ struct HubKeycap: View {
             .frame(height: 23)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.white.opacity(0.1))
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(white: 0.17), Color(white: 0.12)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .shadow(color: .black.opacity(0.6), radius: 0, y: 1)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(.white.opacity(0.12), lineWidth: 1)
+                    .stroke(.white.opacity(0.09), lineWidth: 0.75)
             }
     }
 }
@@ -542,19 +546,14 @@ struct HubPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(height: 36)
+            .foregroundStyle(Color(white: 0.06))
+            .padding(.horizontal, 14)
+            .frame(height: 32)
             .background(
-                LinearGradient(
-                    colors: [HubPalette.purple, HubPalette.blue],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .opacity(configuration.isPressed ? 0.78 : 1)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color(white: configuration.isPressed ? 0.8 : 0.93))
             )
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: HubPalette.purple.opacity(configuration.isPressed ? 0.12 : 0.28), radius: 10, y: 4)
+            .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
     }
 }
 
@@ -564,8 +563,8 @@ struct HubSecondaryButtonStyle: ButtonStyle {
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
-            .frame(height: 34)
-            .background(HubPalette.softFill.opacity(configuration.isPressed ? 0.65 : 1))
+            .frame(height: 32)
+            .background(Color(white: configuration.isPressed ? 0.09 : 0.115))
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -598,13 +597,16 @@ private struct HubToast: View {
 }
 
 enum HubPalette {
-    static let purple = Color(red: 0.49, green: 0.39, blue: 0.98)
-    static let blue = Color(red: 0.35, green: 0.48, blue: 0.96)
-    static let cyan = Color(red: 0.35, green: 0.72, blue: 0.9)
-    static let canvas = Color(nsColor: .windowBackgroundColor)
-    static let card = Color(nsColor: .controlBackgroundColor)
-    static let softFill = Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(0.5)
-    static let border = Color.primary.opacity(0.075)
+    static let purple = Color(red: 0.65, green: 0.29, blue: 1)
+    static let blue = Color(red: 0.18, green: 0.61, blue: 1)
+    static let cyan = Color(red: 0.33, green: 0.88, blue: 1)
+    static let canvas = Color(red: 0.055, green: 0.055, blue: 0.063)
+    static let sidebar = Color(red: 0.039, green: 0.039, blue: 0.043)
+    static let card = Color(red: 0.08, green: 0.08, blue: 0.09)
+    static let cardTop = Color(red: 0.094, green: 0.094, blue: 0.106)
+    static let cardBottom = Color(red: 0.075, green: 0.075, blue: 0.082)
+    static let softFill = Color.white.opacity(0.06)
+    static let border = Color.white.opacity(0.07)
 }
 
 enum HubRadius {

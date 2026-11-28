@@ -6,17 +6,30 @@ struct LocalFlowHomeView: View {
     @ObservedObject var model: LocalFlowHubModel
 
     private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
     ]
+
+    private var progression: OrbProgression {
+        OrbEvolution.progression(
+            forWords: model.insights.totalWords,
+            overrideID: model.configuration.orbThemeOverride
+        )
+    }
+
+    private var todayStat: DictationDayStat? {
+        model.insights.dailyStats.last {
+            Calendar.current.isDateInToday($0.date)
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 HubPageHeader(
-                    eyebrow: "",
+                    eyebrow: Date().formatted(.dateTime.weekday(.wide).day().month(.wide)),
                     title: greeting,
                     subtitle: homeSubtitle
                 ) {
@@ -30,46 +43,58 @@ struct LocalFlowHomeView: View {
                     .help("Refresh")
                 }
 
-                HubRecordingHero(
-                    totalWords: model.insights.totalWords,
-                    orbThemeOverride: model.configuration.orbThemeOverride,
-                    isAnimationActive: model.isHubAnimationActive,
-                    outputMode: model.configuration.outputMode,
-                    onSelectOutputMode: model.selectOutputMode
-                )
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 14) {
+                        hero
+                            .frame(maxWidth: .infinity)
+                        VStack(spacing: 14) {
+                            todayCard
+                            nextOrbCard
+                        }
+                        .frame(width: 250)
+                    }
 
-                LazyVGrid(columns: columns, spacing: 12) {
+                    VStack(spacing: 14) {
+                        hero
+                        HStack(alignment: .top, spacing: 14) {
+                            todayCard
+                            nextOrbCard
+                        }
+                    }
+                }
+
+                LazyVGrid(columns: columns, spacing: 14) {
                     HubMetricCard(
                         title: "Words produced",
                         value: HubFormat.compact(model.insights.totalWords),
                         caption: HubFormat.trackingSince(model.insights.firstDictationAt),
-                        symbol: "textformat.abc",
+                        symbol: "text.alignleft",
                         tint: .primary.opacity(0.68)
                     )
                     HubMetricCard(
                         title: "Dictation speed",
-                        value: "\(Int(model.insights.averageWordsPerMinute.rounded()))",
+                        value: "\(Int(model.insights.averageWordsPerMinute.rounded())) wpm",
                         caption: "words per minute",
-                        symbol: "speedometer",
+                        symbol: "gauge.with.dots.needle.67percent",
                         tint: .primary.opacity(0.68)
                     )
                     HubMetricCard(
                         title: "Time saved",
                         value: HubFormat.duration(model.insights.estimatedTimeSavedSeconds),
-                        caption: "estimate · vs. typing at 40 WPM",
-                        symbol: "hourglass.bottomhalf.filled",
+                        caption: "vs. typing at 40 wpm",
+                        symbol: "hourglass",
                         tint: .primary.opacity(0.68)
                     )
                     HubMetricCard(
                         title: "Current streak",
-                        value: "\(model.insights.currentStreakDays)",
-                        caption: model.insights.currentStreakDays == 1 ? "active day" : "active days",
-                        symbol: "flame.fill",
+                        value: "\(model.insights.currentStreakDays) \(model.insights.currentStreakDays == 1 ? "day" : "days")",
+                        caption: "in a row",
+                        symbol: "flame",
                         tint: .primary.opacity(0.68)
                     )
                 }
 
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
                     weeklyActivity
                         .frame(maxWidth: .infinity)
 
@@ -81,6 +106,15 @@ struct LocalFlowHomeView: View {
             .padding(.top, 28)
             .padding(.bottom, 36)
         }
+    }
+
+    private var hero: some View {
+        HubRecordingHero(
+            progression: progression,
+            isAnimationActive: model.isHubAnimationActive,
+            outputMode: model.configuration.outputMode,
+            onSelectOutputMode: model.selectOutputMode
+        )
     }
 
     private var greeting: String {
@@ -98,78 +132,192 @@ struct LocalFlowHomeView: View {
         guard let last = model.historyRecords.first else {
             return "Your private voice workspace is ready."
         }
-        return "\(last.targetApplication?.displayName ?? "Last dictation") · \(HubFormat.relative(last.createdAt))"
+        return "Last dictation in \(last.targetApplication?.displayName ?? "an app") · \(HubFormat.relative(last.createdAt))"
+    }
+
+    private var todayCard: some View {
+        HubCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                HubCardTitle(symbol: "clock", title: "Today")
+
+                HStack(alignment: .top, spacing: 0) {
+                    todayValue(
+                        "\(todayStat?.words ?? 0)",
+                        label: "words"
+                    )
+                    Divider().frame(height: 34).padding(.horizontal, 10)
+                    todayValue(
+                        "\(todayStat?.dictations ?? 0)",
+                        label: "dictations"
+                    )
+                    Divider().frame(height: 34).padding(.horizontal, 10)
+                    todayValue(
+                        HubFormat.duration(todayStat?.durationSeconds ?? 0),
+                        label: "voice time"
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func todayValue(_ value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value)
+                .font(.system(size: 20, weight: .regular))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var nextOrbCard: some View {
+        let current = progression
+        HubCard(padding: 18) {
+            if let next = current.nextTheme {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        GlassOrbView(
+                            theme: next,
+                            diameter: 60,
+                            isAnimating: model.isHubAnimationActive
+                        )
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Next orb")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Text(next.name)
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(next.material.tagline)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(.white.opacity(0.07))
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [
+                                                current.theme.secondary.color,
+                                                next.secondary.color
+                                            ],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .frame(width: max(4, proxy.size.width * current.progressToNext))
+                            }
+                        }
+                        .frame(height: 4)
+
+                        HStack {
+                            Text("\(HubFormat.compact(current.remainingWords)) words to go")
+                            Spacer()
+                            Text("\(Int((current.progressToNext * 100).rounded()))%")
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    GlassOrbView(
+                        theme: current.theme,
+                        diameter: 60,
+                        isAnimating: model.isHubAnimationActive
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Collection complete")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Every material is unlocked.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(alignment: .topTrailing) {
+            Circle()
+                .fill((current.nextTheme ?? current.theme).secondary.color.opacity(0.16))
+                .frame(width: 150, height: 150)
+                .blur(radius: 40)
+                .offset(x: 40, y: -50)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: HubRadius.card, style: .continuous))
     }
 
     private var weeklyActivity: some View {
         HubCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Voice activity")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("Words dictated over the last 7 days")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
+                    HubCardTitle(symbol: "chart.bar", title: "Voice activity")
                     Spacer()
-                    Button("View stats") {
+                    Button("Words & Stats →") {
                         model.selectedSection = .insights
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 }
 
                 Chart(Array(model.insights.dailyStats.suffix(7))) { stat in
                     BarMark(
                         x: .value("Day", stat.date, unit: .day),
-                        y: .value("Words", stat.words)
+                        y: .value("Words", stat.words),
+                        width: .ratio(0.55)
                     )
                     .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color.primary.opacity(0.38),
-                                Color.primary.opacity(0.72)
-                            ],
-                            startPoint: .bottom,
-                            endPoint: .top
-                        )
+                        Calendar.current.isDateInToday(stat.date)
+                            ? progression.theme.secondary.color
+                            : Color.white.opacity(0.16)
                     )
                     .cornerRadius(5)
                 }
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .day)) {
-                        AxisValueLabel(format: .dateTime.weekday(.narrow))
-                            .foregroundStyle(Color.primary.opacity(0.42))
+                        AxisValueLabel(format: .dateTime.weekday(.abbreviated))
+                            .foregroundStyle(Color.primary.opacity(0.45))
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .leading) { value in
+                    AxisMarks(position: .leading) { _ in
                         AxisGridLine()
                             .foregroundStyle(HubPalette.border)
                         AxisValueLabel()
-                            .foregroundStyle(Color.primary.opacity(0.42))
+                            .foregroundStyle(Color.primary.opacity(0.4))
                     }
                 }
-                .frame(height: 180)
+                .frame(height: 170)
             }
         }
     }
 
     private var recentActivity: some View {
         HubCard {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Recent activity")
-                        .font(.system(size: 15, weight: .semibold))
+                    HubCardTitle(symbol: "clock.arrow.circlepath", title: "Recent dictations")
                     Spacer()
-                    Button {
+                    Button("All →") {
                         model.selectedSection = .history
-                    } label: {
-                        Image(systemName: "arrow.up.right")
                     }
                     .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 }
 
@@ -188,33 +336,12 @@ struct LocalFlowHomeView: View {
                                 model.selectedHistoryID = record.id
                                 model.selectedSection = .history
                             } label: {
-                                HStack(spacing: 10) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(Color.primary.opacity(0.055))
-                                        Image(systemName: "waveform")
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(width: 30, height: 30)
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(record.finalText)
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text("\(record.targetApplication?.displayName ?? "Unknown app") · \(HubFormat.relative(record.createdAt))")
-                                            .font(.system(size: 9))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(.vertical, 9)
+                                HubRecentRow(record: record)
                             }
                             .buttonStyle(.plain)
 
                             if index < min(3, model.historyRecords.count - 1) {
-                                Divider()
+                                Divider().opacity(0.6)
                             }
                         }
                     }
@@ -224,113 +351,266 @@ struct LocalFlowHomeView: View {
     }
 }
 
+struct HubCardTitle: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 0.75)
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 24, height: 24)
+
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+        }
+    }
+}
+
+private struct HubRecentRow: View {
+    let record: DictationRecord
+
+    private var appName: String {
+        record.targetApplication?.displayName ?? "Unknown app"
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Text(String(appName.prefix(2)))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.white.opacity(0.07), lineWidth: 0.75)
+                }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(record.finalText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("\(appName) · \(HubFormat.relative(record.createdAt))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 6)
+
+            Text(record.resolvedOutputMode.compactDisplayName)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(HubModeTint.color(for: record.resolvedOutputMode))
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(Capsule().fill(Color.white.opacity(0.05)))
+                .overlay { Capsule().stroke(Color.white.opacity(0.06), lineWidth: 0.75) }
+        }
+        .padding(.vertical, 9)
+        .contentShape(Rectangle())
+    }
+}
+
+enum HubModeTint {
+    static func color(for mode: DictationOutputMode) -> Color {
+        switch mode {
+        case .prompt:
+            return Color(red: 0.79, green: 0.71, blue: 1)
+        case .email:
+            return Color(red: 0.96, green: 0.78, blue: 0.49)
+        case .transcript, .polish:
+            return Color.primary.opacity(0.6)
+        }
+    }
+}
+
 private struct HubRecordingHero: View {
-    var totalWords: Int
-    var orbThemeOverride: String
+    var progression: OrbProgression
     var isAnimationActive: Bool
     var outputMode: DictationOutputMode
     var onSelectOutputMode: (DictationOutputMode) -> Void
 
+    private var level: Int {
+        (OrbEvolution.themes.firstIndex { $0.id == progression.theme.id } ?? 0) + 1
+    }
+
+    private var modeHelp: String {
+        switch outputMode {
+        case .transcript, .polish:
+            return "Exactly what you said, punctuated and cleaned of hesitations. Nothing is rewritten."
+        case .prompt:
+            return "Your spoken notes become the clear, actionable prompt a coding agent or chatbot actually wants."
+        case .email:
+            return "A complete email in your own voice. Say “formel” or “chill” and the tone follows."
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 36) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Color(red: 0.24, green: 0.82, blue: 0.47))
-                        .frame(width: 7, height: 7)
-                    Text("LocalFlow is ready")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-
-                Text("Speak naturally.\nWrite beautifully.")
-                    .font(.system(size: 29, weight: .semibold))
-                    .tracking(-0.5)
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("Hold Fn to talk. Release to write.")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .frame(maxWidth: 470, alignment: .leading)
-
-                HubOutputModeSwitcher(
-                    selection: outputMode,
-                    onSelect: onSelectOutputMode
-                )
-
-                HStack(spacing: 9) {
-                    HubKeycap("fn")
-                    Text("talk")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.38))
-
-                    Circle()
-                        .fill(.white.opacity(0.16))
-                        .frame(width: 3, height: 3)
-
-                    HubKeycap("space")
-                    Text("hands-free")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.38))
-
-                    Circle()
-                        .fill(.white.opacity(0.16))
-                        .frame(width: 3, height: 3)
-
-                    HubKeycap("esc")
-                    Text("cancel")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.38))
-                }
-            }
-
-            Spacer()
-
-            HubOrbProgress(
-                totalWords: totalWords,
-                orbThemeOverride: orbThemeOverride,
+        HStack(spacing: 28) {
+            HubOrbRing(
+                progression: progression,
                 isAnimationActive: isAnimationActive
             )
-                .frame(width: 174, height: 170)
+            .frame(width: 214, height: 214)
+
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Your orb · level \(level) of \(OrbEvolution.themes.count)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                    Text(progression.theme.name)
+                        .font(.system(size: 26, weight: .medium))
+                        .tracking(-0.7)
+                        .foregroundStyle(.white)
+                    Text(progression.theme.material.tagline)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(HubFormat.compact(progression.totalWords))
+                        .font(.system(size: 30, weight: .regular))
+                        .tracking(-1)
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text(
+                        progression.nextTheme == nil
+                            ? "words spoken"
+                            : "words spoken · \(HubFormat.compact(progression.remainingWords)) to the next orb"
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.55))
+                }
+
+                VStack(alignment: .leading, spacing: 9) {
+                    HubOutputModeSwitcher(
+                        selection: outputMode,
+                        onSelect: onSelectOutputMode
+                    )
+                    Text(modeHelp)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 360, alignment: .leading)
+                }
+
+                HStack(spacing: 8) {
+                    HubKeycap("fn")
+                    Text("hold to talk")
+                    HubKeycap("fn")
+                    HubKeycap("space")
+                    Text("hands-free")
+                    HubKeycap("esc")
+                    Text("cancel")
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+            }
+
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 26)
-        .background(
-            RoundedRectangle(
-                cornerRadius: HubRadius.hero,
-                style: .continuous
-            )
-            .fill(
-                LinearGradient(
+        .padding(.horizontal, 26)
+        .padding(.vertical, 24)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: HubRadius.hero, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [HubPalette.cardTop, HubPalette.cardBottom],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                RadialGradient(
                     colors: [
-                        Color(white: 0.105),
-                        Color(white: 0.065)
+                        progression.theme.secondary.color.opacity(0.16),
+                        .clear
                     ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    center: UnitPoint(x: 0.16, y: 0.5),
+                    startRadius: 0,
+                    endRadius: 340
                 )
-            )
-        )
+                .clipShape(RoundedRectangle(cornerRadius: HubRadius.hero, style: .continuous))
+            }
+        }
         .overlay {
-            RoundedRectangle(
-                cornerRadius: HubRadius.hero,
-                style: .continuous
-            )
-                .stroke(
+            RoundedRectangle(cornerRadius: HubRadius.hero, style: .continuous)
+                .strokeBorder(
                     LinearGradient(
-                        colors: [
-                            .white.opacity(0.16),
-                            .white.opacity(0.055),
-                            .white.opacity(0.095)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+                        colors: [.white.opacity(0.12), .white.opacity(0.05)],
+                        startPoint: .top,
+                        endPoint: .bottom
                     ),
                     lineWidth: 0.75
                 )
         }
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 12)
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 14)
+    }
+}
+
+/// The current orb inside a thin ring that fills toward the next material.
+private struct HubOrbRing: View {
+    var progression: OrbProgression
+    var isAnimationActive: Bool
+
+    private var progress: CGFloat {
+        progression.nextTheme == nil ? 1 : max(0.002, progression.progressToNext)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let radius = side / 2 - 3
+            let angle = Angle.degrees(Double(progress) * 360 - 90)
+            let nextColor = (progression.nextTheme ?? progression.theme).secondary.color
+
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.06), lineWidth: 2)
+                    .padding(3)
+
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(
+                        LinearGradient(
+                            colors: [progression.theme.secondary.color, nextColor],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .padding(3)
+
+                Circle()
+                    .fill(nextColor.opacity(0.35))
+                    .frame(width: 10, height: 10)
+                    .overlay(Circle().fill(.white).frame(width: 5, height: 5))
+                    .offset(
+                        x: radius * CGFloat(cos(angle.radians)),
+                        y: radius * CGFloat(sin(angle.radians))
+                    )
+
+                ReferenceHubVoiceOrb(
+                    theme: progression.theme,
+                    isAnimationActive: isAnimationActive,
+                    diameter: side - 22
+                )
+            }
+            .frame(width: side, height: side)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(progression.theme.name), \(progression.progressLabel)")
     }
 }
 
@@ -347,26 +627,33 @@ private struct HubOutputModeSwitcher: View {
                 Button {
                     onSelect(mode)
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: mode.systemSymbolName)
-                            .font(.system(size: 9, weight: .semibold))
-                        Text(mode.displayName)
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .foregroundStyle(
-                        selection == mode
-                            ? .white
-                            : .white.opacity(0.48)
-                    )
-                    .padding(.horizontal, 11)
-                    .frame(height: 28)
-                    .background {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(buttonBackground(for: mode))
-                    }
-                    .contentShape(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    )
+                    Text(mode.compactDisplayName)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(
+                            selection == mode
+                                ? .white
+                                : .white.opacity(0.55)
+                        )
+                        .frame(minWidth: 64)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background {
+                            if selection == mode {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color(white: 0.17))
+                                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(.white.opacity(0.08), lineWidth: 0.75)
+                                    }
+                            } else {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.white.opacity(hoveredMode == mode ? 0.05 : 0))
+                            }
+                        }
+                        .contentShape(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering in
@@ -381,12 +668,12 @@ private struct HubOutputModeSwitcher: View {
         }
         .padding(3)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.black.opacity(0.22))
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(.black.opacity(0.35))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(.white.opacity(0.085), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(.white.opacity(0.07), lineWidth: 0.75)
         }
         .fixedSize()
         .animation(
@@ -396,77 +683,6 @@ private struct HubOutputModeSwitcher: View {
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.14),
             value: hoveredMode
-        )
-    }
-
-    private func buttonBackground(
-        for mode: DictationOutputMode
-    ) -> AnyShapeStyle {
-        if selection == mode {
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [
-                        HubPalette.purple.opacity(0.72),
-                        HubPalette.purple.opacity(0.38)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        }
-        return AnyShapeStyle(
-            Color.white.opacity(hoveredMode == mode ? 0.075 : 0)
-        )
-    }
-}
-
-private struct HubOrbProgress: View {
-    var totalWords: Int
-    var orbThemeOverride: String
-    var isAnimationActive: Bool
-
-    private var progression: OrbProgression {
-        OrbEvolution.progression(
-            forWords: totalWords,
-            overrideID: orbThemeOverride
-        )
-    }
-
-    var body: some View {
-        VStack(spacing: 3) {
-            ReferenceHubVoiceOrb(
-                theme: progression.theme,
-                isAnimationActive: isAnimationActive
-            )
-
-            Text(progression.theme.name)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.76))
-
-            Text(progression.progressLabel)
-                .font(.system(size: 7.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.38))
-                .lineLimit(1)
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.white.opacity(0.08))
-                    Capsule()
-                        .fill(
-                            progression.theme.rim.color.opacity(0.72)
-                        )
-                        .frame(
-                            width: proxy.size.width
-                                * progression.progressToNext
-                        )
-                }
-            }
-            .frame(width: 92, height: 2)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(progression.theme.name), \(progression.progressLabel)"
         )
     }
 }
@@ -572,7 +788,7 @@ private struct ReferenceHubVoiceOrb: View {
     var theme: OrbTheme
     var isAnimationActive: Bool
 
-    private let diameter: CGFloat = 136
+    var diameter: CGFloat = 136
 
     @ViewBuilder
     var body: some View {
@@ -707,1191 +923,15 @@ struct ReferenceLiquidOrbSurface: View {
             colorMode: .extendedLinear,
             rendersAsynchronously: true
         ) { context, size in
-            renderOrb(context: &context, size: size)
-        }
-    }
-
-    private func renderOrb(
-        context: inout GraphicsContext,
-        size: CGSize
-    ) {
-        let orbRect = CGRect(origin: .zero, size: size)
-            .insetBy(dx: 4.5, dy: 4.5)
-        let blob = Path(
-            LiquidOrbGeometry.blobPath(
-                in: orbRect,
-                motion: motion,
-                detail: contourDetail
-            )
-        )
-        let cursorOffset = CGPoint(
-            x: (motion.cursor.x - 0.5) * motion.interactionStrength,
-            y: (motion.cursor.y - 0.5) * motion.interactionStrength
-        )
-        let velocityOffset = CGSize(
-            width: max(-1, min(1, motion.cursorVelocity.width / 3)),
-            height: max(-1, min(1, motion.cursorVelocity.height / 3))
-        )
-        let coreCenter = CGPoint(
-            x: orbRect.midX
-                + sin(motion.phase * 0.41) * orbRect.width * 0.075
-                + motion.tilt.width * orbRect.width * 0.025
-                + cursorOffset.x * orbRect.width * 0.1
-                + velocityOffset.width * orbRect.width * 0.008,
-            y: orbRect.midY
-                + cos(motion.phase * 0.37) * orbRect.height * 0.055
-                + motion.tilt.height * orbRect.height * 0.025
-                + cursorOffset.y * orbRect.height * 0.1
-                + velocityOffset.height * orbRect.height * 0.008
-        )
-
-        context.drawLayer { glow in
-                glow.addFilter(.blur(radius: 8))
-                glow.fill(
-                    blob,
-                    with: .color(
-                        theme.primary.color
-                            .opacity(0.13)
-                    )
-                )
-            }
-
-        context.fill(
-                blob,
-                with: .radialGradient(
-                    Gradient(stops: [
-                        .init(
-                            color: theme.baseDark.color,
-                            location: 0
-                        ),
-                        .init(
-                            color: theme.primary.color,
-                            location: 0.34
-                        ),
-                        .init(
-                            color: theme.secondary.color,
-                            location: 0.72
-                        ),
-                        .init(
-                            color: theme.accent.color,
-                            location: 1
-                        )
-                    ]),
-                    center: coreCenter,
-                    startRadius: 0,
-                    endRadius: orbRect.width * 0.58
-                )
-            )
-
-        context.drawLayer { colorant in
-                colorant.clip(to: blob)
-                colorant.blendMode = .screen
-                colorant.fill(
-                    blob,
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            theme.highlight.color.opacity(0.5),
-                            theme.primary.color
-                                .opacity(0.12),
-                            theme.accent.color
-                                .opacity(0.32)
-                        ]),
-                        startPoint: CGPoint(
-                            x: orbRect.minX,
-                            y: orbRect.minY
-                        ),
-                        endPoint: CGPoint(
-                            x: orbRect.maxX,
-                            y: orbRect.maxY
-                        )
-                    )
-                )
-            }
-
-        drawLivingFields(
-            context: &context,
-            blob: blob,
-            orbRect: orbRect
-        )
-        drawMaterialSignature(
-            context: &context,
-            blob: blob,
-            orbRect: orbRect
-        )
-        drawFrontLiquidLens(
-            context: &context,
-            blob: blob,
-            orbRect: orbRect
-        )
-
-        context.drawLayer { depth in
-                depth.clip(to: blob)
-                depth.blendMode = .multiply
-                depth.addFilter(.blur(radius: 9))
-                let coreRect = CGRect(
-                    x: coreCenter.x - orbRect.width * 0.27,
-                    y: coreCenter.y - orbRect.height * 0.3,
-                    width: orbRect.width * 0.54,
-                    height: orbRect.height * 0.6
-                )
-                depth.fill(
-                    Path(ellipseIn: coreRect),
-                    with: .color(
-                        theme.baseDark.color
-                            .opacity(0.5)
-                    )
-                )
-
-                let leftDepth = CGRect(
-                    x: orbRect.minX - orbRect.width * 0.08,
-                    y: orbRect.minY + orbRect.height * 0.16,
-                    width: orbRect.width * 0.4,
-                    height: orbRect.height * 0.7
-                )
-                depth.fill(
-                    Path(ellipseIn: leftDepth),
-                    with: .color(
-                        theme.baseDark.color
-                            .opacity(0.3)
-                    )
-                )
-            }
-
-        context.drawLayer { sheen in
-                sheen.clip(to: blob)
-                sheen.blendMode = .screen
-                sheen.addFilter(.blur(radius: 5.5))
-                let sheenRect = CGRect(
-                    x: orbRect.minX + orbRect.width * 0.06
-                        + cursorOffset.x * orbRect.width * 0.16,
-                    y: orbRect.minY + orbRect.height * 0.02
-                        + cursorOffset.y * orbRect.height * 0.12,
-                    width: orbRect.width * 0.58,
-                    height: orbRect.height * 0.34
-                )
-                sheen.fill(
-                    Path(ellipseIn: sheenRect),
-                    with: .color(
-                        theme.highlight.color
-                            .opacity(0.34)
-                    )
-                )
-            }
-
-        drawLivingGlitter(
-            context: &context,
-            blob: blob,
-            orbRect: orbRect
-        )
-
-        if motion.interactionStrength > 0.001 {
-                let contactPoint = CGPoint(
-                    x: orbRect.minX + motion.cursor.x * orbRect.width,
-                    y: orbRect.minY + motion.cursor.y * orbRect.height
-                )
-                context.drawLayer { contactGlow in
-                    contactGlow.clip(to: blob)
-                    contactGlow.blendMode = .screen
-                    contactGlow.addFilter(.blur(radius: 6))
-                    let diameter = orbRect.width * (
-                        0.3 + motion.cursorPressure * 0.12
-                    )
-                    let contactRect = CGRect(
-                        x: contactPoint.x - diameter / 2,
-                        y: contactPoint.y - diameter / 2,
-                        width: diameter,
-                        height: diameter
-                    )
-                    contactGlow.fill(
-                        Path(ellipseIn: contactRect),
-                        with: .color(
-                            theme.highlight.color
-                                .opacity(
-                                    Double(
-                                        0.1
-                                            + motion.interactionStrength
-                                                * 0.2
-                                    )
-                                )
-                        )
-                    )
-                }
-
-                context.drawLayer { contactSpecular in
-                    contactSpecular.clip(to: blob)
-                    contactSpecular.blendMode = .screen
-                    contactSpecular.addFilter(.blur(radius: 1.4))
-                    let diameter = orbRect.width * 0.075
-                    contactSpecular.fill(
-                        Path(
-                            ellipseIn: CGRect(
-                                x: contactPoint.x - diameter / 2,
-                                y: contactPoint.y - diameter / 2,
-                                width: diameter,
-                                height: diameter
-                            )
-                        ),
-                        with: .color(
-                            theme.highlight.color.opacity(
-                                Double(
-                                    0.16
-                                        + motion.interactionStrength * 0.26
-                                )
-                            )
-                        )
-                    )
-            }
-    }
-
-        context.drawLayer { strandGlow in
-                strandGlow.clip(to: blob)
-                strandGlow.addFilter(.blur(radius: 4.4))
-
-                for index in [0, 2, 5] {
-                    let strand = Path(
-                        LiquidOrbGeometry.strandPath(
-                            in: orbRect,
-                            index: index,
-                            motion: motion
-                        )
-                    )
-                    let shimmer = 0.55 + 0.45 * sin(
-                        motion.phase * 0.7 + CGFloat(index) * 1.18
-                    )
-                    strandGlow.stroke(
-                        strand,
-                        with: .color(
-                            theme.accent.color
-                                .opacity(Double(0.05 + shimmer * 0.12))
-                        ),
-                        lineWidth: index.isMultiple(of: 2) ? 10.5 : 7.2
-                    )
-                }
-            }
-
-        context.drawLayer { ambientEdge in
-            ambientEdge.addFilter(.blur(radius: 4.6))
-            ambientEdge.stroke(
-                blob,
-                with: .linearGradient(
-                    Gradient(colors: [
-                        theme.highlight.color
-                            .opacity(0.18),
-                        theme.rim.color
-                            .opacity(0.1),
-                        theme.accent.color
-                            .opacity(0.14)
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.minX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.maxX,
-                        y: orbRect.maxY
-                    )
-                ),
-                lineWidth: 2.2
+            GlassOrbRenderer.draw(
+                in: &context,
+                size: size,
+                theme: theme,
+                time: TimeInterval(motion.phase),
+                cursor: motion.cursor,
+                interaction: motion.interactionStrength
             )
         }
-
-        context.drawLayer { innerDepth in
-            innerDepth.clip(to: blob)
-            innerDepth.blendMode = .multiply
-            innerDepth.stroke(
-                blob,
-                with: .linearGradient(
-                    Gradient(stops: [
-                        .init(color: .clear, location: 0),
-                        .init(
-                            color: Color(
-                                red: 0.035,
-                                green: 0.008,
-                                blue: 0.12
-                            ).opacity(0.18),
-                            location: 0.5
-                        ),
-                        .init(
-                            color: Color(
-                                red: 0.015,
-                                green: 0.004,
-                                blue: 0.07
-                            ).opacity(0.54),
-                            location: 1
-                        )
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.maxY
-                    )
-                ),
-                lineWidth: 3.2
-            )
-        }
-
-        context.stroke(
-            blob,
-            with: .linearGradient(
-                Gradient(colors: [
-                    theme.highlight.color.opacity(0.56),
-                    theme.rim.color
-                        .opacity(0.3),
-                    theme.accent.color
-                        .opacity(0.2),
-                    theme.primary.color
-                        .opacity(0.18)
-                ]),
-                startPoint: CGPoint(
-                    x: orbRect.minX,
-                    y: orbRect.minY
-                ),
-                endPoint: CGPoint(
-                    x: orbRect.maxX,
-                    y: orbRect.maxY
-                )
-            ),
-            lineWidth: 0.58
-        )
-
-        context.drawLayer { glassEdge in
-            glassEdge.clip(to: blob)
-            glassEdge.blendMode = .screen
-            glassEdge.stroke(
-                blob,
-                with: .linearGradient(
-                    Gradient(stops: [
-                        .init(
-                            color: theme.highlight.color.opacity(0.6),
-                            location: 0
-                        ),
-                        .init(
-                            color: theme.rim.color.opacity(0.26),
-                            location: 0.38
-                        ),
-                        .init(color: .clear, location: 0.72)
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.maxY
-                    )
-                ),
-                lineWidth: 1.35
-            )
-        }
-    }
-
-    private func drawFrontLiquidLens(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { lens in
-            lens.clip(to: blob)
-            lens.fill(
-                blob,
-                with: .linearGradient(
-                    Gradient(stops: [
-                        .init(
-                            color: theme.highlight.color.opacity(0.08),
-                            location: 0
-                        ),
-                        .init(
-                            color: theme.primary.color.opacity(0.03),
-                            location: 0.34
-                        ),
-                        .init(
-                            color: theme.baseDark.color.opacity(0.12),
-                            location: 0.62
-                        ),
-                        .init(
-                            color: theme.baseDark.color.opacity(0.2),
-                            location: 1
-                        )
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.maxY
-                    )
-                )
-            )
-        }
-
-        context.drawLayer { lensBloom in
-            lensBloom.clip(to: blob)
-            lensBloom.blendMode = .screen
-            lensBloom.addFilter(.blur(radius: 7))
-            let lensRect = CGRect(
-                x: orbRect.minX + orbRect.width * 0.08,
-                y: orbRect.minY + orbRect.height * 0.03,
-                width: orbRect.width * 0.72,
-                height: orbRect.height * 0.28
-            )
-            lensBloom.fill(
-                Path(ellipseIn: lensRect),
-                with: .color(
-                    theme.highlight.color.opacity(0.13)
-                )
-            )
-        }
-    }
-
-    private func drawLivingFields(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        let oilOpacity: Double
-        let oilRadius: CGFloat
-        switch theme.material {
-        case .water:
-            oilOpacity = 0.2
-            oilRadius = 0.5
-        case .wind:
-            oilOpacity = 0.16
-            oilRadius = 0.54
-        case .earth:
-            oilOpacity = 0.3
-            oilRadius = 0.46
-        case .aurora:
-            oilOpacity = 0.18
-            oilRadius = 0.52
-        case .lava:
-            // Keep lava as a continuous cooling skin. A concentrated dark
-            // radial pocket reads as a black disc moving under the surface.
-            oilOpacity = 0.09
-            oilRadius = 0.68
-        case .galaxy:
-            oilOpacity = 0.4
-            oilRadius = 0.42
-        case .ice:
-            oilOpacity = 0.14
-            oilRadius = 0.62
-        case .plasma:
-            oilOpacity = 0.12
-            oilRadius = 0.5
-        case .prism:
-            oilOpacity = 0.11
-            oilRadius = 0.58
-        case .eclipse:
-            oilOpacity = 0.54
-            oilRadius = 0.38
-        }
-
-        let fields: [(CGPoint, Color, CGFloat)] = [
-            (
-                motion.violet,
-                theme.secondary.color.opacity(0.34),
-                0.43 * theme.fieldScale
-            ),
-            (
-                motion.magenta,
-                theme.accent.color.opacity(0.26),
-                0.36 * theme.fieldScale
-            ),
-            (
-                motion.cyan,
-                theme.primary.color.opacity(0.2),
-                0.32 * theme.fieldScale
-            ),
-            (
-                motion.pearl,
-                theme.highlight.color.opacity(0.16),
-                0.24 * theme.fieldScale
-            )
-        ]
-
-        context.drawLayer { liquidFields in
-            liquidFields.clip(to: blob)
-            liquidFields.blendMode = .screen
-
-            for (normalizedPoint, color, radius) in fields {
-                liquidFields.fill(
-                    blob,
-                    with: .radialGradient(
-                        Gradient(colors: [color, .clear]),
-                        center: canvasPoint(
-                            normalizedPoint,
-                            in: orbRect
-                        ),
-                        startRadius: 0,
-                        endRadius: orbRect.width * radius
-                    )
-                )
-            }
-        }
-
-        context.drawLayer { oilDepth in
-            oilDepth.clip(to: blob)
-            oilDepth.blendMode = .multiply
-            oilDepth.fill(
-                blob,
-                with: .radialGradient(
-                    Gradient(colors: [
-                        theme.baseDark.color.opacity(oilOpacity),
-                        .clear
-                    ]),
-                    center: canvasPoint(motion.oil, in: orbRect),
-                    startRadius: 0,
-                    endRadius: orbRect.width * oilRadius
-                )
-            )
-        }
-    }
-
-    private func drawMaterialSignature(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        switch theme.material {
-        case .water:
-            drawWaterMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .wind:
-            drawWindMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .earth:
-            drawEarthMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .aurora:
-            drawAuroraMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .lava:
-            drawLavaMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .galaxy:
-            drawGalaxyMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .ice:
-            drawWaterMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-            drawAuroraMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .plasma:
-            drawLavaMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-            drawAuroraMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .prism:
-            drawWindMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-            drawAuroraMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        case .eclipse:
-            drawGalaxyMaterial(
-                context: &context,
-                blob: blob,
-                orbRect: orbRect
-            )
-        }
-    }
-
-    private func drawWaterMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { submergedCurrents in
-            submergedCurrents.clip(to: blob)
-            submergedCurrents.blendMode = .screen
-            submergedCurrents.addFilter(.blur(radius: 5.8))
-
-            for index in 0..<5 {
-                submergedCurrents.stroke(
-                    horizontalFlowPath(
-                        in: orbRect,
-                        level: 0.18 + CGFloat(index) * 0.16,
-                        phase: motion.phase * 0.72
-                            + CGFloat(index) * 1.43,
-                        amplitude: orbRect.height * (
-                            0.08 + CGFloat(index % 2) * 0.025
-                        )
-                    ),
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            theme.secondary.color.opacity(0.02),
-                            theme.highlight.color.opacity(
-                                Double(0.1 + motion.energy * 0.06)
-                            ),
-                            theme.primary.color.opacity(0.03)
-                        ]),
-                        startPoint: CGPoint(
-                            x: orbRect.minX,
-                            y: orbRect.midY
-                        ),
-                        endPoint: CGPoint(
-                            x: orbRect.maxX,
-                            y: orbRect.midY
-                        )
-                    ),
-                    lineWidth: 4.5 + CGFloat(index % 3) * 2.2
-                )
-            }
-        }
-    }
-
-    private func drawWindMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { wind in
-            wind.clip(to: blob)
-            wind.blendMode = .screen
-            wind.addFilter(.blur(radius: 3.4))
-
-            for index in 0..<6 {
-                let path = windRibbonPath(
-                    in: orbRect,
-                    index: index,
-                    phase: motion.phase
-                )
-                let color = index.isMultiple(of: 2)
-                    ? theme.highlight.color
-                    : theme.accent.color
-                wind.stroke(
-                    path,
-                    with: .color(
-                        color.opacity(
-                            Double(0.045 + CGFloat(index % 3) * 0.025)
-                        )
-                    ),
-                    lineWidth: 2.8 + CGFloat(index % 3) * 1.4
-                )
-            }
-        }
-    }
-
-    private func drawEarthMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { strata in
-            strata.clip(to: blob)
-            strata.blendMode = .multiply
-            strata.addFilter(.blur(radius: 3.6))
-
-            for index in 0..<5 {
-                let path = horizontalFlowPath(
-                    in: orbRect,
-                    level: 0.3 + CGFloat(index) * 0.12,
-                    phase: motion.phase * 0.28 + CGFloat(index) * 0.72,
-                    amplitude: orbRect.height * 0.027
-                )
-                strata.stroke(
-                    path,
-                    with: .color(
-                        theme.baseDark.color.opacity(
-                            Double(0.16 + CGFloat(index % 2) * 0.08)
-                        )
-                    ),
-                    lineWidth: 5.2 + CGFloat(index % 3) * 2
-                )
-            }
-        }
-    }
-
-    private func drawAuroraMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { veil in
-            veil.clip(to: blob)
-            veil.blendMode = .screen
-            veil.addFilter(.blur(radius: 3.2))
-
-            for index in 0..<6 {
-                let strand = Path(
-                    LiquidOrbGeometry.strandPath(
-                        in: orbRect,
-                        index: index,
-                        motion: motion
-                    )
-                )
-                veil.stroke(
-                    strand,
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            theme.secondary.color.opacity(0.03),
-                            theme.highlight.color.opacity(0.22),
-                            theme.accent.color.opacity(0.08)
-                        ]),
-                        startPoint: CGPoint(
-                            x: orbRect.minX,
-                            y: orbRect.minY
-                        ),
-                        endPoint: CGPoint(
-                            x: orbRect.maxX,
-                            y: orbRect.maxY
-                        )
-                    ),
-                    lineWidth: 4.5 + CGFloat(index % 3) * 2.2
-                )
-            }
-        }
-    }
-
-    private func drawLavaMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        let crustPlates = (0..<8).map {
-            lavaCrustPlatePath(
-                in: orbRect,
-                index: $0,
-                phase: motion.phase
-            )
-        }
-        var crustNetwork = Path()
-        for plate in crustPlates {
-            crustNetwork.addPath(plate)
-        }
-
-        context.drawLayer { coolingSkin in
-            coolingSkin.clip(to: blob)
-            coolingSkin.blendMode = .multiply
-            coolingSkin.addFilter(.blur(radius: 4.8))
-            coolingSkin.fill(
-                blob,
-                with: .linearGradient(
-                    Gradient(stops: [
-                        .init(
-                            color: theme.baseDark.color.opacity(0.34),
-                            location: 0
-                        ),
-                        .init(
-                            color: theme.primary.color.opacity(0.1),
-                            location: 0.44
-                        ),
-                        .init(
-                            color: theme.baseDark.color.opacity(0.3),
-                            location: 1
-                        )
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.minX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.maxX,
-                        y: orbRect.maxY
-                    )
-                )
-            )
-
-            for (index, plate) in crustPlates.enumerated() {
-                coolingSkin.fill(
-                    plate,
-                    with: .color(
-                        theme.baseDark.color.opacity(
-                            Double(0.22 + CGFloat(index % 3) * 0.035)
-                        )
-                    )
-                )
-            }
-        }
-
-        context.drawLayer { heatBloom in
-            heatBloom.clip(to: blob)
-            heatBloom.blendMode = .screen
-            heatBloom.addFilter(.blur(radius: 6.4))
-
-            heatBloom.stroke(
-                crustNetwork,
-                with: .color(
-                    theme.secondary.color.opacity(
-                        Double(0.28 + motion.energy * 0.2)
-                    )
-                ),
-                lineWidth: 6.2 + motion.energy * 2.6
-            )
-        }
-
-        context.drawLayer { moltenFissures in
-            moltenFissures.clip(to: blob)
-            moltenFissures.blendMode = .screen
-            moltenFissures.addFilter(.blur(radius: 2.7))
-
-            moltenFissures.stroke(
-                crustNetwork,
-                with: .linearGradient(
-                    Gradient(colors: [
-                        theme.secondary.color.opacity(0.38),
-                        theme.accent.color.opacity(
-                            Double(0.46 + motion.energy * 0.14)
-                        ),
-                        theme.secondary.color.opacity(0.34)
-                    ]),
-                    startPoint: CGPoint(
-                        x: orbRect.minX,
-                        y: orbRect.minY
-                    ),
-                    endPoint: CGPoint(
-                        x: orbRect.maxX,
-                        y: orbRect.maxY
-                    )
-                ),
-                lineWidth: 1.8 + motion.energy * 0.7
-            )
-        }
-
-        context.drawLayer { convection in
-            convection.clip(to: blob)
-            convection.blendMode = .screen
-            convection.addFilter(.blur(radius: 8))
-
-            for index in 0..<3 {
-                convection.stroke(
-                    lavaConvectionPath(
-                        in: orbRect,
-                        index: index,
-                        phase: motion.phase
-                    ),
-                    with: .color(
-                        theme.primary.color.opacity(
-                            Double(0.1 + motion.energy * 0.08)
-                        )
-                    ),
-                    lineWidth: orbRect.width * 0.11
-                )
-            }
-        }
-    }
-
-    private func drawGalaxyMaterial(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        context.drawLayer { galaxy in
-            galaxy.clip(to: blob)
-            galaxy.blendMode = .screen
-            galaxy.addFilter(.blur(radius: 2.8))
-
-            for arm in 0..<2 {
-                galaxy.stroke(
-                    galaxySpiralPath(
-                        in: orbRect,
-                        phase: motion.phase * 0.24
-                            + CGFloat(arm) * .pi
-                    ),
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            theme.highlight.color.opacity(0.32),
-                            theme.accent.color.opacity(0.14),
-                            .clear
-                        ]),
-                        startPoint: CGPoint(
-                            x: orbRect.midX,
-                            y: orbRect.midY
-                        ),
-                        endPoint: CGPoint(
-                            x: orbRect.maxX,
-                            y: orbRect.minY
-                        )
-                    ),
-                    lineWidth: arm == 0 ? 1.6 : 0.9
-                )
-            }
-
-            galaxy.fill(
-                blob,
-                with: .radialGradient(
-                    Gradient(colors: [
-                        theme.highlight.color.opacity(0.2),
-                        theme.accent.color.opacity(0.05),
-                        .clear
-                    ]),
-                    center: CGPoint(
-                        x: orbRect.midX,
-                        y: orbRect.midY
-                    ),
-                    startRadius: 0,
-                    endRadius: orbRect.width * 0.2
-                )
-            )
-        }
-    }
-
-    private func lavaCrustPlatePath(
-        in rect: CGRect,
-        index: Int,
-        phase: CGFloat
-    ) -> Path {
-        let centers = [
-            CGPoint(x: 0.18, y: 0.2),
-            CGPoint(x: 0.48, y: 0.16),
-            CGPoint(x: 0.78, y: 0.26),
-            CGPoint(x: 0.24, y: 0.5),
-            CGPoint(x: 0.58, y: 0.46),
-            CGPoint(x: 0.84, y: 0.58),
-            CGPoint(x: 0.38, y: 0.78),
-            CGPoint(x: 0.7, y: 0.82)
-        ]
-        let baseCenter = centers[index % centers.count]
-        let center = canvasPoint(
-            CGPoint(
-                x: baseCenter.x + sin(
-                    phase * 0.045 + CGFloat(index) * 1.7
-                ) * 0.012,
-                y: baseCenter.y + cos(
-                    phase * 0.04 + CGFloat(index) * 1.3
-                ) * 0.01
-            ),
-            in: rect
-        )
-        let radiusX = rect.width * (
-            0.19 + CGFloat(index % 3) * 0.018
-        )
-        let radiusY = rect.height * (
-            0.15 + CGFloat(index % 2) * 0.025
-        )
-        let vertexCount = 8
-        let path = CGMutablePath()
-
-        for vertex in 0..<vertexCount {
-            let angle = CGFloat(vertex) / CGFloat(vertexCount) * .pi * 2
-                + CGFloat(index) * 0.37
-            let roughness = 0.82 + 0.18 * sin(
-                CGFloat(vertex) * 2.31
-                    + CGFloat(index) * 1.43
-                    + phase * 0.025
-            )
-            let point = CGPoint(
-                x: center.x + cos(angle) * radiusX * roughness,
-                y: center.y + sin(angle) * radiusY * roughness
-            )
-            if vertex == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
-            }
-        }
-        path.closeSubpath()
-        return Path(path)
-    }
-
-    private func lavaConvectionPath(
-        in rect: CGRect,
-        index: Int,
-        phase: CGFloat
-    ) -> Path {
-        let path = CGMutablePath()
-        let level = 0.24 + CGFloat(index) * 0.27
-        let sway = sin(phase * 0.32 + CGFloat(index) * 2.1)
-        path.move(to: CGPoint(
-            x: rect.minX - rect.width * 0.12,
-            y: rect.minY + rect.height * level
-        ))
-        path.addCurve(
-            to: CGPoint(
-                x: rect.maxX + rect.width * 0.12,
-                y: rect.minY + rect.height * (level + sway * 0.06)
-            ),
-            control1: CGPoint(
-                x: rect.minX + rect.width * 0.28,
-                y: rect.minY + rect.height * (level + 0.15 * sway)
-            ),
-            control2: CGPoint(
-                x: rect.minX + rect.width * 0.72,
-                y: rect.minY + rect.height * (level - 0.13 * sway)
-            )
-        )
-        return Path(path)
-    }
-
-    private func horizontalFlowPath(
-        in rect: CGRect,
-        level: CGFloat,
-        phase: CGFloat,
-        amplitude: CGFloat
-    ) -> Path {
-        let path = CGMutablePath()
-        let start = CGPoint(
-            x: rect.minX - rect.width * 0.08,
-            y: rect.minY + rect.height * level
-        )
-        let end = CGPoint(
-            x: rect.maxX + rect.width * 0.08,
-            y: start.y + sin(phase * 0.7) * amplitude * 0.42
-        )
-        path.move(to: start)
-        path.addCurve(
-            to: end,
-            control1: CGPoint(
-                x: rect.minX + rect.width * 0.27,
-                y: start.y + sin(phase) * amplitude
-            ),
-            control2: CGPoint(
-                x: rect.minX + rect.width * 0.72,
-                y: start.y - cos(phase * 0.82) * amplitude
-            )
-        )
-        return Path(path)
-    }
-
-    private func windRibbonPath(
-        in rect: CGRect,
-        index: Int,
-        phase: CGFloat
-    ) -> Path {
-        let path = CGMutablePath()
-        let level = 0.2 + CGFloat(index) * 0.12
-        let sway = sin(phase * 1.36 + CGFloat(index) * 0.82)
-        let start = CGPoint(
-            x: rect.minX - rect.width * 0.1,
-            y: rect.minY + rect.height * level
-                + sway * rect.height * 0.04
-        )
-        let end = CGPoint(
-            x: rect.maxX + rect.width * 0.1,
-            y: rect.minY + rect.height * (
-                level + 0.06 * cos(phase + CGFloat(index))
-            )
-        )
-        path.move(to: start)
-        path.addCurve(
-            to: end,
-            control1: CGPoint(
-                x: rect.minX + rect.width * 0.34,
-                y: start.y - rect.height * 0.11 * sway
-            ),
-            control2: CGPoint(
-                x: rect.minX + rect.width * 0.68,
-                y: end.y + rect.height * 0.1 * sway
-            )
-        )
-        return Path(path)
-    }
-
-    private func galaxySpiralPath(
-        in rect: CGRect,
-        phase: CGFloat
-    ) -> Path {
-        let path = CGMutablePath()
-        let points = 72
-
-        for index in 0..<points {
-            let progress = CGFloat(index) / CGFloat(points - 1)
-            let angle = progress * .pi * 3.8 + phase
-            let radius = rect.width * (0.035 + progress * 0.38)
-            let point = CGPoint(
-                x: rect.midX + cos(angle) * radius,
-                y: rect.midY + sin(angle) * radius * 0.62
-            )
-            if index == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
-            }
-        }
-        return Path(path)
-    }
-
-    private func drawLivingGlitter(
-        context: inout GraphicsContext,
-        blob: Path,
-        orbRect: CGRect
-    ) {
-        guard theme.material == .galaxy else {
-            return
-        }
-
-        let visibleIndices = Array(
-            motion.sparkles.indices.prefix(
-                min(motion.sparkles.count, theme.sparkleCount)
-            )
-        )
-
-        context.drawLayer { glitter in
-            glitter.clip(to: blob)
-            glitter.blendMode = .screen
-
-            for index in visibleIndices {
-                let sparkle = motion.sparkles[index]
-                let center = canvasPoint(sparkle.position, in: orbRect)
-                let diameter = orbRect.width * 0.009 * sparkle.scale
-                let tint = sparkle.warmth > 0.55
-                    ? theme.accent.color
-                    : theme.highlight.color
-                glitter.fill(
-                    Path(
-                        ellipseIn: CGRect(
-                            x: center.x - diameter / 2,
-                            y: center.y - diameter / 2,
-                            width: diameter,
-                            height: diameter
-                        )
-                    ),
-                    with: .color(
-                        tint.opacity(
-                            Double(sparkle.opacity * 0.42)
-                        )
-                    )
-                )
-            }
-        }
-    }
-
-    private func canvasPoint(
-        _ normalizedPoint: CGPoint,
-        in rect: CGRect
-    ) -> CGPoint {
-        CGPoint(
-            x: rect.minX + normalizedPoint.x * rect.width,
-            y: rect.minY + normalizedPoint.y * rect.height
-        )
     }
 }
 
@@ -2505,40 +1545,40 @@ struct HubMetricCard: View {
     let tint: Color
 
     var body: some View {
-        HubCard(padding: 15) {
-            VStack(alignment: .leading, spacing: 13) {
-                HStack {
+        HubCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 9) {
                     ZStack {
-                        RoundedRectangle(
-                            cornerRadius: HubRadius.control,
-                            style: .continuous
-                        )
-                        .fill(tint.opacity(0.085))
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.white.opacity(0.07))
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.white.opacity(0.06), lineWidth: 0.75)
                         Image(systemName: symbol)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(tint.opacity(0.9))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tint)
                     }
-                    .frame(width: 33, height: 33)
+                    .frame(width: 24, height: 24)
 
-                    Spacer()
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(value)
-                        .font(.system(size: 22, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                     Text(title)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
-                    Text(caption)
-                        .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+
+                Text(value)
+                    .font(.system(size: 24, weight: .regular))
+                    .tracking(-0.6)
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Text(caption)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

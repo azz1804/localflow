@@ -64,25 +64,25 @@ enum OrbMaterial: String, CaseIterable, Equatable, Hashable, Sendable {
     var tagline: String {
         switch self {
         case .water:
-            return "Caustics, bubbles, and liquid refraction"
+            return "Violet light drifting slowly in clear glass"
         case .wind:
-            return "Fast ribbons and suspended particles"
+            return "Blue streams sliding sideways"
         case .earth:
-            return "Mineral strata and drifting sediment"
+            return "Warm pink and peach light"
         case .aurora:
-            return "Luminous veils and magnetic currents"
+            return "Tall, swaying veils of light"
         case .lava:
-            return "Dark crust and incandescent veins"
+            return "A warm sun with a pulsing core"
         case .galaxy:
-            return "Spiral matter and stellar dust"
+            return "Deep indigo nebula light"
         case .ice:
-            return "Frozen light and slow crystalline currents"
+            return "Pale, cold light under bright glass"
         case .plasma:
-            return "Electric filaments and charged color"
+            return "Magenta and electric blue in motion"
         case .prism:
-            return "Refracted light and spectral ribbons"
+            return "Cyan, pink and gold blending"
         case .eclipse:
-            return "Dark gravity and a molten solar rim"
+            return "A black hole and its accretion disk"
         }
     }
 }
@@ -132,12 +132,12 @@ enum OrbEvolution {
         name: "Violet Tide",
         unlockWords: 0,
         material: .water,
-        baseDark: OrbRGBA(red: 0.025, green: 0.008, blue: 0.13),
-        primary: OrbRGBA(red: 0.34, green: 0.1, blue: 0.9),
-        secondary: OrbRGBA(red: 0.66, green: 0.24, blue: 1),
-        accent: OrbRGBA(red: 0.96, green: 0.22, blue: 0.74),
-        highlight: OrbRGBA(red: 0.78, green: 0.68, blue: 1),
-        rim: OrbRGBA(red: 0.5, green: 0.28, blue: 0.96),
+        baseDark: OrbRGBA(red: 0.043, green: 0.012, blue: 0.133),
+        primary: OrbRGBA(red: 0.357, green: 0.122, blue: 0.878),
+        secondary: OrbRGBA(red: 0.651, green: 0.294, blue: 1.000),
+        accent: OrbRGBA(red: 0.941, green: 0.302, blue: 0.769),
+        highlight: OrbRGBA(red: 0.851, green: 0.776, blue: 1.000),
+        rim: OrbRGBA(red: 0.651, green: 0.294, blue: 1.000),
         motionSpeed: 1,
         breathingAmplitude: 0.013,
         fieldScale: 1,
@@ -151,12 +151,12 @@ enum OrbEvolution {
             name: "Cobalt Current",
             unlockWords: 1_000,
             material: .wind,
-            baseDark: OrbRGBA(red: 0.005, green: 0.025, blue: 0.14),
-            primary: OrbRGBA(red: 0.04, green: 0.24, blue: 0.88),
-            secondary: OrbRGBA(red: 0.12, green: 0.58, blue: 1),
-            accent: OrbRGBA(red: 0.24, green: 0.86, blue: 1),
-            highlight: OrbRGBA(red: 0.58, green: 0.84, blue: 1),
-            rim: OrbRGBA(red: 0.14, green: 0.48, blue: 0.96),
+            baseDark: OrbRGBA(red: 0.008, green: 0.039, blue: 0.149),
+            primary: OrbRGBA(red: 0.078, green: 0.275, blue: 0.878),
+            secondary: OrbRGBA(red: 0.184, green: 0.608, blue: 1.000),
+            accent: OrbRGBA(red: 0.325, green: 0.878, blue: 1.000),
+            highlight: OrbRGBA(red: 0.788, green: 0.925, blue: 1.000),
+            rim: OrbRGBA(red: 0.184, green: 0.608, blue: 1.000),
             motionSpeed: 1.14,
             breathingAmplitude: 0.01,
             fieldScale: 0.92,
@@ -167,12 +167,12 @@ enum OrbEvolution {
             name: "Rose Bloom",
             unlockWords: 5_000,
             material: .earth,
-            baseDark: OrbRGBA(red: 0.09, green: 0.035, blue: 0.012),
-            primary: OrbRGBA(red: 0.42, green: 0.18, blue: 0.045),
-            secondary: OrbRGBA(red: 0.72, green: 0.4, blue: 0.1),
-            accent: OrbRGBA(red: 0.32, green: 0.58, blue: 0.2),
-            highlight: OrbRGBA(red: 0.9, green: 0.7, blue: 0.34),
-            rim: OrbRGBA(red: 0.58, green: 0.36, blue: 0.12),
+            baseDark: OrbRGBA(red: 0.165, green: 0.027, blue: 0.086),
+            primary: OrbRGBA(red: 0.784, green: 0.188, blue: 0.431),
+            secondary: OrbRGBA(red: 1.000, green: 0.435, blue: 0.682),
+            accent: OrbRGBA(red: 1.000, green: 0.671, blue: 0.541),
+            highlight: OrbRGBA(red: 1.000, green: 0.878, blue: 0.925),
+            rim: OrbRGBA(red: 1.000, green: 0.435, blue: 0.682),
             motionSpeed: 0.88,
             breathingAmplitude: 0.018,
             fieldScale: 1.14,
@@ -183,12 +183,12 @@ enum OrbEvolution {
             name: "Aurora Veil",
             unlockWords: 20_000,
             material: .aurora,
-            baseDark: OrbRGBA(red: 0.005, green: 0.08, blue: 0.1),
-            primary: OrbRGBA(red: 0.02, green: 0.48, blue: 0.48),
-            secondary: OrbRGBA(red: 0.1, green: 0.86, blue: 0.66),
-            accent: OrbRGBA(red: 0.44, green: 0.3, blue: 1),
-            highlight: OrbRGBA(red: 0.52, green: 1, blue: 0.82),
-            rim: OrbRGBA(red: 0.08, green: 0.7, blue: 0.6),
+            baseDark: OrbRGBA(red: 0.008, green: 0.078, blue: 0.090),
+            primary: OrbRGBA(red: 0.039, green: 0.435, blue: 0.471),
+            secondary: OrbRGBA(red: 0.133, green: 0.847, blue: 0.659),
+            accent: OrbRGBA(red: 0.478, green: 0.361, blue: 1.000),
+            highlight: OrbRGBA(red: 0.722, green: 1.000, blue: 0.902),
+            rim: OrbRGBA(red: 0.133, green: 0.847, blue: 0.659),
             motionSpeed: 1.06,
             breathingAmplitude: 0.014,
             fieldScale: 1.08,
@@ -199,12 +199,12 @@ enum OrbEvolution {
             name: "Solar Nova",
             unlockWords: 50_000,
             material: .lava,
-            baseDark: OrbRGBA(red: 0.12, green: 0.025, blue: 0.015),
-            primary: OrbRGBA(red: 0.82, green: 0.18, blue: 0.04),
-            secondary: OrbRGBA(red: 1, green: 0.48, blue: 0.06),
-            accent: OrbRGBA(red: 1, green: 0.78, blue: 0.2),
-            highlight: OrbRGBA(red: 1, green: 0.9, blue: 0.52),
-            rim: OrbRGBA(red: 0.96, green: 0.42, blue: 0.08),
+            baseDark: OrbRGBA(red: 0.169, green: 0.035, blue: 0.012),
+            primary: OrbRGBA(red: 0.878, green: 0.318, blue: 0.110),
+            secondary: OrbRGBA(red: 1.000, green: 0.604, blue: 0.235),
+            accent: OrbRGBA(red: 1.000, green: 0.788, blue: 0.302),
+            highlight: OrbRGBA(red: 1.000, green: 0.941, blue: 0.769),
+            rim: OrbRGBA(red: 1.000, green: 0.604, blue: 0.235),
             motionSpeed: 1.18,
             breathingAmplitude: 0.011,
             fieldScale: 0.86,
@@ -215,12 +215,12 @@ enum OrbEvolution {
             name: "Cosmic Ink",
             unlockWords: 100_000,
             material: .galaxy,
-            baseDark: OrbRGBA(red: 0.004, green: 0.006, blue: 0.025),
-            primary: OrbRGBA(red: 0.08, green: 0.1, blue: 0.28),
-            secondary: OrbRGBA(red: 0.28, green: 0.3, blue: 0.68),
-            accent: OrbRGBA(red: 0.64, green: 0.4, blue: 0.96),
-            highlight: OrbRGBA(red: 0.7, green: 0.78, blue: 1),
-            rim: OrbRGBA(red: 0.26, green: 0.3, blue: 0.68),
+            baseDark: OrbRGBA(red: 0.012, green: 0.016, blue: 0.059),
+            primary: OrbRGBA(red: 0.110, green: 0.137, blue: 0.400),
+            secondary: OrbRGBA(red: 0.306, green: 0.345, blue: 0.784),
+            accent: OrbRGBA(red: 0.631, green: 0.439, blue: 0.949),
+            highlight: OrbRGBA(red: 0.867, green: 0.890, blue: 1.000),
+            rim: OrbRGBA(red: 0.306, green: 0.345, blue: 0.784),
             motionSpeed: 0.82,
             breathingAmplitude: 0.008,
             fieldScale: 1.2,
@@ -231,12 +231,12 @@ enum OrbEvolution {
             name: "Glacier Heart",
             unlockWords: 180_000,
             material: .ice,
-            baseDark: OrbRGBA(red: 0.008, green: 0.04, blue: 0.09),
-            primary: OrbRGBA(red: 0.08, green: 0.46, blue: 0.72),
-            secondary: OrbRGBA(red: 0.32, green: 0.84, blue: 0.96),
-            accent: OrbRGBA(red: 0.54, green: 0.62, blue: 1),
-            highlight: OrbRGBA(red: 0.86, green: 0.98, blue: 1),
-            rim: OrbRGBA(red: 0.42, green: 0.78, blue: 0.96),
+            baseDark: OrbRGBA(red: 0.016, green: 0.078, blue: 0.165),
+            primary: OrbRGBA(red: 0.173, green: 0.525, blue: 0.769),
+            secondary: OrbRGBA(red: 0.498, green: 0.878, blue: 0.969),
+            accent: OrbRGBA(red: 0.663, green: 0.722, blue: 1.000),
+            highlight: OrbRGBA(red: 0.949, green: 0.992, blue: 1.000),
+            rim: OrbRGBA(red: 0.498, green: 0.878, blue: 0.969),
             motionSpeed: 0.76,
             breathingAmplitude: 0.007,
             fieldScale: 1.26,
@@ -247,12 +247,12 @@ enum OrbEvolution {
             name: "Plasma Orchid",
             unlockWords: 300_000,
             material: .plasma,
-            baseDark: OrbRGBA(red: 0.065, green: 0.004, blue: 0.11),
-            primary: OrbRGBA(red: 0.5, green: 0.05, blue: 0.92),
-            secondary: OrbRGBA(red: 0.12, green: 0.66, blue: 1),
-            accent: OrbRGBA(red: 1, green: 0.12, blue: 0.62),
-            highlight: OrbRGBA(red: 0.96, green: 0.66, blue: 1),
-            rim: OrbRGBA(red: 0.74, green: 0.24, blue: 1),
+            baseDark: OrbRGBA(red: 0.075, green: 0.008, blue: 0.122),
+            primary: OrbRGBA(red: 0.541, green: 0.078, blue: 0.941),
+            secondary: OrbRGBA(red: 0.149, green: 0.698, blue: 1.000),
+            accent: OrbRGBA(red: 1.000, green: 0.184, blue: 0.651),
+            highlight: OrbRGBA(red: 0.953, green: 0.859, blue: 1.000),
+            rim: OrbRGBA(red: 0.149, green: 0.698, blue: 1.000),
             motionSpeed: 1.31,
             breathingAmplitude: 0.016,
             fieldScale: 0.88,
@@ -263,12 +263,12 @@ enum OrbEvolution {
             name: "Prismatic Dream",
             unlockWords: 500_000,
             material: .prism,
-            baseDark: OrbRGBA(red: 0.025, green: 0.025, blue: 0.08),
-            primary: OrbRGBA(red: 0.24, green: 0.72, blue: 0.9),
-            secondary: OrbRGBA(red: 0.88, green: 0.38, blue: 0.94),
-            accent: OrbRGBA(red: 1, green: 0.7, blue: 0.26),
-            highlight: OrbRGBA(red: 0.94, green: 0.98, blue: 1),
-            rim: OrbRGBA(red: 0.7, green: 0.5, blue: 1),
+            baseDark: OrbRGBA(red: 0.071, green: 0.071, blue: 0.157),
+            primary: OrbRGBA(red: 0.298, green: 0.608, blue: 0.910),
+            secondary: OrbRGBA(red: 0.941, green: 0.482, blue: 0.851),
+            accent: OrbRGBA(red: 1.000, green: 0.788, blue: 0.420),
+            highlight: OrbRGBA(red: 1.000, green: 1.000, blue: 1.000),
+            rim: OrbRGBA(red: 0.941, green: 0.482, blue: 0.851),
             motionSpeed: 0.97,
             breathingAmplitude: 0.012,
             fieldScale: 1.04,
@@ -279,12 +279,12 @@ enum OrbEvolution {
             name: "Event Horizon",
             unlockWords: 1_000_000,
             material: .eclipse,
-            baseDark: OrbRGBA(red: 0.002, green: 0.002, blue: 0.008),
-            primary: OrbRGBA(red: 0.08, green: 0.035, blue: 0.18),
-            secondary: OrbRGBA(red: 0.62, green: 0.2, blue: 0.9),
-            accent: OrbRGBA(red: 1, green: 0.38, blue: 0.08),
-            highlight: OrbRGBA(red: 1, green: 0.82, blue: 0.36),
-            rim: OrbRGBA(red: 0.96, green: 0.46, blue: 0.12),
+            baseDark: OrbRGBA(red: 0.012, green: 0.004, blue: 0.024),
+            primary: OrbRGBA(red: 0.102, green: 0.043, blue: 0.200),
+            secondary: OrbRGBA(red: 0.494, green: 0.184, blue: 0.839),
+            accent: OrbRGBA(red: 1.000, green: 0.478, blue: 0.180),
+            highlight: OrbRGBA(red: 1.000, green: 0.890, blue: 0.780),
+            rim: OrbRGBA(red: 0.494, green: 0.184, blue: 0.839),
             motionSpeed: 0.69,
             breathingAmplitude: 0.006,
             fieldScale: 1.34,
