@@ -5,63 +5,57 @@ import SwiftUI
 
 struct LocalFlowDictionaryView: View {
     @ObservedObject var model: LocalFlowHubModel
-    @State private var dismissedSuggestions: Set<String> = []
+    @State private var tab: Tab = .vocabulary
+    @State private var newTerm = ""
+    @State private var newSpoken = ""
+    @State private var newWritten = ""
+    @State private var editsAsText = false
+    @State private var tryInput = "on teste local flow avec le dictionnaire"
 
-    private var terms: [String] {
-        model.termsText
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+    enum Tab: String, CaseIterable, Identifiable {
+        case vocabulary = "Vocabulary"
+        case replacements = "Replacements"
+
+        var id: String { rawValue }
     }
 
-    private var replacementCount: Int {
+    private struct Replacement: Identifiable {
+        var id: String { spoken }
+        var spoken: String
+        var written: String
+    }
+
+    private var replacements: [Replacement] {
         model.replacementsText
             .components(separatedBy: .newlines)
-            .filter { $0.contains("=") }
-            .count
-    }
-
-    /// Distinctive words from recent dictations (names, products, acronyms,
-    /// camelCase identifiers) that the dictionary does not know yet.
-    private var suggestions: [String] {
-        let known = Set(terms.map { $0.lowercased() })
-        var counts: [String: Int] = [:]
-        for record in model.historyRecords.prefix(200) {
-            let tokens = record.finalText.components(
-                separatedBy: CharacterSet.alphanumerics
-                    .union(CharacterSet(charactersIn: "-+."))
-                    .inverted
-            )
-            for raw in tokens {
-                let token = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".-+"))
-                guard token.count >= 3,
-                      !known.contains(token.lowercased()),
-                      !dismissedSuggestions.contains(token),
-                      Self.isDistinctive(token) else {
-                    continue
+            .compactMap { line -> Replacement? in
+                guard let separator = line.range(of: "=") else {
+                    return nil
                 }
-                counts[token, default: 0] += 1
+                let spoken = String(line[..<separator.lowerBound]).trimmingCharacters(in: .whitespaces)
+                let written = String(line[separator.upperBound...]).trimmingCharacters(in: .whitespaces)
+                guard !spoken.isEmpty, !written.isEmpty else {
+                    return nil
+                }
+                return Replacement(spoken: spoken, written: written)
             }
-        }
-        return counts
-            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(6)
-            .map(\.key)
     }
 
-    private static func isDistinctive(_ token: String) -> Bool {
-        let letters = token.filter(\.isLetter)
-        guard !letters.isEmpty else {
-            return false
+    private var tryOutput: String {
+        var map: [String: String] = [:]
+        for replacement in replacements {
+            map[replacement.spoken] = replacement.written
         }
-        let uppercase = letters.filter(\.isUppercase).count
-        let innerUppercase = token.dropFirst().contains { $0.isUppercase }
-        let hasDigit = token.contains { $0.isNumber }
-        // Acronyms (SEO, KPI), camelCase (HotkeyController) and names with
-        // digits (GPT5) are worth teaching; plain capitalised words are not.
-        return (uppercase >= 2 && letters.count <= 8 && uppercase == letters.count)
-            || innerUppercase
-            || (hasDigit && uppercase > 0)
+        var output = ReplacementEngine.apply(map, to: tryInput)
+        // Vocabulary words are matched case-insensitively and re-cased.
+        for term in model.dictionaryTerms {
+            output = output.replacingOccurrences(
+                of: term,
+                with: term,
+                options: [.caseInsensitive]
+            )
+        }
+        return output
     }
 
     var body: some View {
@@ -89,39 +83,41 @@ struct LocalFlowDictionaryView: View {
                     }
                 }
 
-                if !suggestions.isEmpty {
+                if !model.dictionarySuggestions.isEmpty {
                     suggestionBanner
                 }
 
                 HStack(alignment: .top, spacing: 14) {
-                    HubDictionaryEditor(
-                        symbol: "character.book.closed",
-                        title: "Vocabulary",
-                        subtitle: "One word or name per line",
-                        count: terms.count,
-                        placeholder: "LocalFlow\nCodex\nSupabase",
-                        text: $model.termsText
-                    )
+                    HubCard(padding: 18) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack {
+                                HubSegmentedControl(
+                                    options: Tab.allCases,
+                                    selection: $tab,
+                                    title: \.rawValue
+                                )
+                                Spacer()
+                                Text(tab == .vocabulary ? "\(model.dictionaryTerms.count) words" : "\(replacements.count) rules")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
 
-                    HubDictionaryEditor(
-                        symbol: "arrow.left.arrow.right",
-                        title: "Replacements",
-                        subtitle: "spoken phrase = final text",
-                        count: replacementCount,
-                        placeholder: "local flow = LocalFlow\narobase = @",
-                        text: $model.replacementsText
-                    )
-                }
-                .frame(height: 360)
-
-                HubCard(padding: 16) {
-                    HStack(spacing: 14) {
-                        HubCardTitle(symbol: "lightbulb", title: "Keep it focused")
-                        Text("A short list of rare words helps recognition more than a long one. \(terms.count) words today.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        Spacer()
+                            switch tab {
+                            case .vocabulary:
+                                vocabulary
+                            case .replacements:
+                                replacementTable
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(spacing: 14) {
+                        tryItCard
+                        focusCard
+                    }
+                    .frame(width: 300)
                 }
             }
             .padding(.horizontal, 30)
@@ -129,6 +125,8 @@ struct LocalFlowDictionaryView: View {
             .padding(.bottom, 30)
         }
     }
+
+    // MARK: Suggestions
 
     private var suggestionBanner: some View {
         HubCard(padding: 16) {
@@ -143,9 +141,9 @@ struct LocalFlowDictionaryView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Words LocalFlow heard but doesn't know yet")
+                    Text("LocalFlow heard \(model.dictionarySuggestions.count) words it doesn't know yet")
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Picked up from your History. Add them, then Save, so they're spelled right next time.")
+                    Text("Picked up from your History. Add them so they're spelled right next time.")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -153,9 +151,9 @@ struct LocalFlowDictionaryView: View {
                 Spacer(minLength: 10)
 
                 HStack(spacing: 6) {
-                    ForEach(suggestions, id: \.self) { word in
+                    ForEach(model.dictionarySuggestions, id: \.self) { word in
                         Button {
-                            addTerm(word)
+                            model.addDictionaryTerms([word], save: true)
                         } label: {
                             Text("+ \(word)")
                                 .font(.system(size: 11, weight: .medium))
@@ -163,7 +161,7 @@ struct LocalFlowDictionaryView: View {
                                 .frame(height: 26)
                                 .background(Capsule().fill(Color.white.opacity(0.07)))
                                 .overlay {
-                                    Capsule().stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 0.75, dash: [3, 2]))
+                                    Capsule().stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 0.75, dash: [3, 2]))
                                 }
                         }
                         .buttonStyle(.plain)
@@ -174,67 +172,274 @@ struct LocalFlowDictionaryView: View {
         }
     }
 
-    private func addTerm(_ word: String) {
-        let trimmed = model.termsText.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.termsText = trimmed.isEmpty ? word : trimmed + "\n" + word
-        dismissedSuggestions.insert(word)
+    // MARK: Vocabulary
+
+    @ViewBuilder
+    private var vocabulary: some View {
+        HStack(spacing: 8) {
+            TextField("Add a name, product or acronym…", text: $newTerm)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(HubPalette.border, lineWidth: 0.75)
+                }
+                .onSubmit(addNewTerm)
+            Button("Add", action: addNewTerm)
+                .buttonStyle(HubPrimaryButtonStyle())
+                .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+
+        if editsAsText {
+            TextEditor(text: $model.termsText)
+                .font(.system(size: 12, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .frame(minHeight: 220)
+                .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else if model.dictionaryTerms.isEmpty {
+            HubEmptyState(
+                symbol: "character.book.closed",
+                title: "No words yet",
+                message: "Add names, products and acronyms you say often."
+            )
+            .frame(maxWidth: .infinity)
+        } else {
+            HubFlowLayout(spacing: 6) {
+                ForEach(model.dictionaryTerms, id: \.self) { term in
+                    HStack(spacing: 4) {
+                        Text(term)
+                            .font(.system(size: 12, weight: .medium))
+                        Button {
+                            model.removeDictionaryTerm(term)
+                            model.saveDictionary()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16, height: 16)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove \(term)")
+                    }
+                    .padding(.leading, 11)
+                    .padding(.trailing, 5)
+                    .frame(height: 28)
+                    .background(Capsule().fill(Color.white.opacity(0.06)))
+                    .overlay { Capsule().stroke(HubPalette.border, lineWidth: 0.75) }
+                }
+            }
+        }
+
+        Button(editsAsText ? "Show as chips" : "Edit as text") {
+            editsAsText.toggle()
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.secondary)
+    }
+
+    private func addNewTerm() {
+        let words = newTerm
+            .components(separatedBy: CharacterSet(charactersIn: ",\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !words.isEmpty else {
+            return
+        }
+        model.addDictionaryTerms(words, save: true)
+        newTerm = ""
+    }
+
+    // MARK: Replacements
+
+    @ViewBuilder
+    private var replacementTable: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text("WHEN YOU SAY").frame(maxWidth: .infinity, alignment: .leading)
+                Text("").frame(width: 16)
+                Text("LOCALFLOW WRITES").frame(maxWidth: .infinity, alignment: .leading)
+                Text("").frame(width: 24)
+            }
+            .font(.system(size: 9.5, weight: .semibold))
+            .tracking(0.9)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 8)
+
+            ForEach(replacements) { replacement in
+                HStack(spacing: 12) {
+                    Text("“\(replacement.spoken)”")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 16)
+                    Text(replacement.written)
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        removeReplacement(replacement)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove this rule")
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 9)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(HubPalette.border).frame(height: 1)
+                }
+            }
+
+            HStack(spacing: 8) {
+                TextField("spoken phrase", text: $newSpoken)
+                    .textFieldStyle(.roundedBorder)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                TextField("final text", text: $newWritten)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(addReplacement)
+                Button("Add", action: addReplacement)
+                    .buttonStyle(HubSecondaryButtonStyle())
+                    .disabled(newSpoken.trimmingCharacters(in: .whitespaces).isEmpty || newWritten.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    private func addReplacement() {
+        let spoken = newSpoken.trimmingCharacters(in: .whitespaces)
+        let written = newWritten.trimmingCharacters(in: .whitespaces)
+        guard !spoken.isEmpty, !written.isEmpty else {
+            return
+        }
+        let current = model.replacementsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = "\(spoken) = \(written)"
+        model.replacementsText = current.isEmpty ? line : current + "\n" + line
+        model.saveDictionary()
+        newSpoken = ""
+        newWritten = ""
+    }
+
+    private func removeReplacement(_ replacement: Replacement) {
+        model.replacementsText = model.replacementsText
+            .components(separatedBy: .newlines)
+            .filter { line in
+                guard let separator = line.range(of: "=") else {
+                    return true
+                }
+                return String(line[..<separator.lowerBound]).trimmingCharacters(in: .whitespaces) != replacement.spoken
+            }
+            .joined(separator: "\n")
+        model.saveDictionary()
+    }
+
+    // MARK: Side cards
+
+    private var tryItCard: some View {
+        HubCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                HubCardTitle(symbol: "text.cursor", title: "Try it")
+                Text("Type a sentence the way you would say it.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                TextField("Type a sentence…", text: $tryInput, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .lineLimit(2...4)
+                    .padding(10)
+                    .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
+                Text(tryOutput.isEmpty ? " " : tryOutput)
+                    .font(.system(size: 12))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.75)
+                    }
+            }
+        }
+    }
+
+    private var focusCard: some View {
+        let count = model.dictionaryTerms.count
+        return HubCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(count <= 100 ? HubPalette.healthy : HubPalette.warning)
+                        .frame(width: 7, height: 7)
+                    Text(count <= 100 ? "Focused list" : "Long list")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                HubBar(
+                    fraction: CGFloat(min(count, 100)) / 100,
+                    color: count <= 100 ? HubPalette.healthy : HubPalette.warning
+                )
+                Text("\(count) of ~100 recommended. A short list of rare words helps recognition more than a long one.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
-private struct HubDictionaryEditor: View {
-    let symbol: String
-    let title: String
-    let subtitle: String
-    let count: Int
-    let placeholder: String
-    @Binding var text: String
+/// Lays out chips left to right and wraps them onto new lines.
+struct HubFlowLayout: Layout {
+    var spacing: CGFloat = 6
 
-    var body: some View {
-        HubCard(padding: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    HubCardTitle(symbol: symbol, title: title)
-                    Text(subtitle)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(count)")
-                        .font(.system(size: 10, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .frame(height: 20)
-                        .background(Capsule().fill(Color.white.opacity(0.07)))
-                }
-                .padding(16)
-
-                ZStack(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text(placeholder)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 17)
-                            .padding(.vertical, 14)
-                            .allowsHitTesting(false)
-                    }
-
-                    TextEditor(text: $text)
-                        .font(.system(size: 12, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .padding(10)
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.black.opacity(0.28))
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(HubPalette.border, lineWidth: 0.75)
-                }
-                .padding([.horizontal, .bottom], 12)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
             }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        return CGSize(width: min(widest, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 
@@ -789,6 +994,18 @@ private struct HubSettingRow<Control: View>: View {
 
 struct LocalFlowDiagnosticsView: View {
     @ObservedObject var model: LocalFlowHubModel
+    @State private var logLines: [String] = []
+
+    private func loadLog(from path: String) {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+            logLines = []
+            return
+        }
+        logLines = text
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .suffix(12)
+            .map(String.init)
+    }
 
     private struct Check: Identifiable {
         var id: String { title }
@@ -963,6 +1180,50 @@ struct LocalFlowDiagnosticsView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                    }
+
+                    HubCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                HubCardTitle(symbol: "list.bullet.rectangle", title: "Recent log")
+                                Spacer()
+                                Button {
+                                    loadLog(from: info.logPath)
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .frame(width: 14, height: 14)
+                                }
+                                .buttonStyle(HubSecondaryButtonStyle())
+                                .help("Reload log")
+                            }
+                            if logLines.isEmpty {
+                                Text("No log entries yet.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(Array(logLines.enumerated()), id: \.offset) { _, line in
+                                        Text(line)
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(
+                                                line.localizedCaseInsensitiveContains("error")
+                                                    || line.localizedCaseInsensitiveContains("fail")
+                                                    ? HubPalette.warning
+                                                    : Color.primary.opacity(0.7)
+                                            )
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                    }
+                    .onAppear {
+                        loadLog(from: info.logPath)
                     }
                 } else {
                     HubEmptyState(

@@ -33,14 +33,24 @@ struct LocalFlowHomeView: View {
                     title: greeting,
                     subtitle: homeSubtitle
                 ) {
-                    Button {
-                        model.refresh()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .frame(width: 16, height: 16)
+                    HStack(spacing: 8) {
+                        Button {
+                            model.refresh()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .frame(width: 16, height: 16)
+                        }
+                        .buttonStyle(HubSecondaryButtonStyle())
+                        .help("Refresh")
+
+                        Button {
+                            model.copyLastTranscript()
+                        } label: {
+                            Label("Copy last transcript", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(HubPrimaryButtonStyle())
+                        .disabled(model.historyRecords.isEmpty)
                     }
-                    .buttonStyle(HubSecondaryButtonStyle())
-                    .help("Refresh")
                 }
 
                 ViewThatFits(in: .horizontal) {
@@ -1143,6 +1153,33 @@ struct LocalFlowHistoryView: View {
                                     .stroke(HubPalette.border, lineWidth: 0.75)
                             }
 
+                        let unknown = model.unknownWords(in: record)
+                        if !unknown.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Words LocalFlow didn't know. Add them so they're always spelled right.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                HubFlowLayout(spacing: 6) {
+                                    ForEach(unknown, id: \.self) { word in
+                                        Button {
+                                            model.addDictionaryTerms([word], save: true)
+                                        } label: {
+                                            Text("+ \(word)")
+                                                .font(.system(size: 11, weight: .medium))
+                                                .padding(.horizontal, 10)
+                                                .frame(height: 26)
+                                                .background(Capsule().fill(Color.white.opacity(0.06)))
+                                                .overlay {
+                                                    Capsule().stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 0.75, dash: [3, 2]))
+                                                }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Add \(word) to the dictionary")
+                                    }
+                                }
+                            }
+                        }
+
                         HStack(spacing: 8) {
                             Button {
                                 model.copy(record)
@@ -1151,6 +1188,10 @@ struct LocalFlowHistoryView: View {
                             }
                             .buttonStyle(HubPrimaryButtonStyle())
                             Spacer()
+                        }
+                        .padding(.top, 4)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(HubPalette.border).frame(height: 1).offset(y: -10)
                         }
                     }
                     .padding(22)
@@ -1329,6 +1370,15 @@ private struct HubTranscriptRow: View {
 struct LocalFlowInsightsView: View {
     @ObservedObject var model: LocalFlowHubModel
     @State private var previewedThemeID: String?
+    @State private var period: Period = .twoWeeks
+
+    enum Period: String, CaseIterable, Identifiable {
+        case week = "7 days"
+        case twoWeeks = "14 days"
+
+        var id: String { rawValue }
+        var days: Int { self == .week ? 7 : 14 }
+    }
 
     private let columns = [
         GridItem(.flexible(), spacing: 14),
@@ -1354,7 +1404,13 @@ struct LocalFlowInsightsView: View {
                     eyebrow: "Your voice in numbers",
                     title: "Words & Stats",
                     subtitle: "Every word you speak feeds your orb · counts are kept when transcripts expire"
-                )
+                ) {
+                    HubSegmentedControl(
+                        options: Period.allCases,
+                        selection: $period,
+                        title: \.rawValue
+                    )
+                }
 
                 orbJourney
 
@@ -1568,12 +1624,12 @@ struct LocalFlowInsightsView: View {
         HubCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top) {
-                    HubCardTitle(symbol: "chart.xyaxis.line", title: "14-day activity")
+                    HubCardTitle(symbol: "chart.xyaxis.line", title: "\(period.days)-day activity")
                     Spacer()
                     weekComparison
                 }
 
-                Chart(model.insights.dailyStats) { stat in
+                Chart(Array(model.insights.dailyStats.suffix(period.days))) { stat in
                     AreaMark(
                         x: .value("Date", stat.date, unit: .day),
                         y: .value("Words", stat.words)
@@ -1596,7 +1652,7 @@ struct LocalFlowInsightsView: View {
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                 }
                 .chartXAxis {
-                    AxisMarks(values: .stride(by: .day, count: 2)) {
+                    AxisMarks(values: .stride(by: .day, count: period == .week ? 1 : 2)) {
                         AxisValueLabel(format: .dateTime.day().month(.abbreviated))
                             .foregroundStyle(Color.primary.opacity(0.42))
                         AxisGridLine()

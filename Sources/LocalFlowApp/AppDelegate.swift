@@ -1112,6 +1112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onInstallUpdate = { [weak self] update in
             self?.installUpdate(update)
         }
+
+        controller.onSetRecordingBarCompact = { [weak self] compact in
+            self?.floatingBarController?.setPreferredCompact(compact)
+        }
     }
 
     private func startUpdateMonitoring() {

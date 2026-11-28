@@ -675,6 +675,16 @@ final class FloatingBarController {
         )
     }
 
+    /// Chooses between the expanded bar and the compact bubble from the Hub.
+    func setPreferredCompact(_ compact: Bool) {
+        let isCompact = presentationMode == .compact
+        defaults.set(compact, forKey: DefaultsKey.isCompact)
+        guard hasPositionedPanel, isCompact != compact else {
+            return
+        }
+        toggleCompactPresentation()
+    }
+
     private func toggleCompactPresentation() {
         let currentCenter = NSPoint(
             x: panel.frame.midX,
