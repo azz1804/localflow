@@ -297,6 +297,76 @@ final class OpenAIClientTests: XCTestCase {
         XCTAssertEqual(recordedDelays, [0.01])
     }
 
+    func testGPTTranscribeSendsLanguagesAndKeywordsInsteadOfLanguage() {
+        let fields = OpenAIClient.transcriptionFormFields(
+            model: "gpt-transcribe",
+            language: "fr",
+            prompt: "",
+            keywords: ["Claude Code", "Weespy"]
+        )
+
+        XCTAssertEqual(fields.map(\.name), ["model", "languages[]", "keywords[]", "keywords[]"])
+        XCTAssertEqual(fields.map(\.value), ["gpt-transcribe", "fr", "Claude Code", "Weespy"])
+    }
+
+    func testLegacyTranscriptionModelsKeepLanguageAndPrompt() {
+        let fields = OpenAIClient.transcriptionFormFields(
+            model: "gpt-4o-mini-transcribe-2025-12-15",
+            language: "fr",
+            prompt: "Vocabulaire : Claude.",
+            keywords: ["Claude"]
+        )
+
+        XCTAssertEqual(fields.map(\.name), ["model", "language", "prompt"])
+    }
+
+    func testKeywordsDropWhatOpenAIRejectsAndAreCapped() {
+        let sanitized = OpenAIClient.sanitizedKeywords(
+            ["  Claude\nCode ", "<Weespy>", "weespy", "", "   "]
+                + (0..<200).map { "Terme\($0)" }
+        )
+
+        XCTAssertEqual(Array(sanitized.prefix(2)), ["Claude Code", "Weespy"])
+        XCTAssertFalse(sanitized.contains { $0.contains("<") || $0.contains(">") || $0.contains("\n") })
+        XCTAssertEqual(sanitized.count, OpenAIClient.maximumKeywordCount)
+    }
+
+    func testPromptEchoIsTreatedAsAnEmptyTranscription() async throws {
+        let audioURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LocalFlow-echo-test-\(UUID().uuidString)")
+            .appendingPathExtension("wav")
+        try Data(repeating: 0x42, count: 4_096).write(to: audioURL)
+        defer { try? FileManager.default.removeItem(at: audioURL) }
+
+        let prompt = "Transcribe French speech accurately.\nImportant vocabulary: Codex."
+        let script = ResponseScript([
+            .http(
+                status: 200,
+                body: #"{"text":"context: ###\nTranscribe French speech accurately.\nImportant voc"}"#,
+                headers: [:]
+            )
+        ])
+        URLProtocolStub.install(script)
+        let client = makeClient(delays: DelayRecorder())
+
+        do {
+            _ = try await client.transcribeAudio(
+                fileURL: audioURL,
+                model: "gpt-4o-mini-transcribe-2025-12-15",
+                language: "fr",
+                prompt: prompt
+            )
+            XCTFail("A transcript that repeats the prompt must not be pasted")
+        } catch OpenAIClientError.emptyTranscription {
+            // Expected.
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertFalse(
+            OpenAIClient.isPromptEcho("On transcrit le français.", prompt: prompt)
+        )
+    }
+
     func testTranscriptionRejectsEmptyAudioBeforeNetworkRequest() async throws {
         let audioURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("LocalFlow-empty-test-\(UUID().uuidString)")

@@ -364,6 +364,7 @@ enum LocalFlowUIPreviewRenderer {
                 replacements: ["code ex": "Codex", "local flow": "LocalFlow"]
             ),
             historyRecords: records,
+            historyMetrics: records.map(DictationMetric.init(record:)),
             diagnosticInfo: LocalFlowDiagnosticInfo(
                 hotkeyStatus: "Hotkeys: Active (hid-active+monitor+carbon+hid)",
                 lastHotkey: "Escape via CG key",

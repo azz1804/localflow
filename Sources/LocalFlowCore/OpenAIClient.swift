@@ -174,11 +174,88 @@ public final class OpenAIClient: @unchecked Sendable {
         self.sleeper = sleeper
     }
 
+    /// `gpt-transcribe` takes its vocabulary as `keywords[]` and its language
+    /// as `languages[]`; the gpt-4o-* and whisper models only read `language`
+    /// and a free-text `prompt`.
+    public static func usesKeywordVocabulary(model: String) -> Bool {
+        model.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .hasPrefix("gpt-transcribe")
+    }
+
+    /// One keyword with `<`, `>` or a line break makes OpenAI reject the whole
+    /// request, and a long list of unrelated terms lowers accuracy.
+    static let maximumKeywordCount = 100
+
+    static func sanitizedKeywords(_ keywords: [String]) -> [String] {
+        var seen: Set<String> = []
+        var sanitized: [String] = []
+        for keyword in keywords {
+            let cleaned = keyword
+                .replacingOccurrences(of: "<", with: " ")
+                .replacingOccurrences(of: ">", with: " ")
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            guard !cleaned.isEmpty,
+                  seen.insert(cleaned.lowercased()).inserted else {
+                continue
+            }
+            sanitized.append(cleaned)
+            if sanitized.count == maximumKeywordCount {
+                break
+            }
+        }
+        return sanitized
+    }
+
+    static func transcriptionFormFields(
+        model: String,
+        language: String,
+        prompt: String,
+        keywords: [String]
+    ) -> [(name: String, value: String)] {
+        var fields: [(name: String, value: String)] = [("model", model)]
+        let language = language.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if usesKeywordVocabulary(model: model) {
+            // Sending both `language` and `languages[]` is a 400.
+            if !language.isEmpty {
+                fields.append(("languages[]", language))
+            }
+            for keyword in sanitizedKeywords(keywords) {
+                fields.append(("keywords[]", keyword))
+            }
+        } else if !language.isEmpty {
+            fields.append(("language", language))
+        }
+
+        if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(("prompt", prompt))
+        }
+        return fields
+    }
+
+    /// On near-silent audio the gpt-4o models can return their own prompt,
+    /// wrapped as "context: ###", instead of a transcript.
+    static func isPromptEcho(_ text: String, prompt: String) -> Bool {
+        let text = text.lowercased()
+        if text.hasPrefix("context:") && text.contains("###") {
+            return true
+        }
+        let firstPromptLine = prompt
+            .split(whereSeparator: \.isNewline)
+            .first
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        return firstPromptLine.count >= 20 && text.contains(firstPromptLine)
+    }
+
     public func transcribeAudio(
         fileURL: URL,
         model: String,
         language: String,
-        prompt: String
+        prompt: String,
+        keywords: [String] = []
     ) async throws -> String {
         try Task.checkCancellation()
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -198,14 +275,13 @@ public final class OpenAIClient: @unchecked Sendable {
         }
 
         var multipart = MultipartFormData()
-        multipart.appendField(name: "model", value: model)
-
-        if !language.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            multipart.appendField(name: "language", value: language)
-        }
-
-        if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            multipart.appendField(name: "prompt", value: prompt)
+        for field in Self.transcriptionFormFields(
+            model: model,
+            language: language,
+            prompt: prompt,
+            keywords: keywords
+        ) {
+            multipart.appendField(name: field.name, value: field.value)
         }
 
         try multipart.appendFile(
@@ -256,7 +332,7 @@ public final class OpenAIClient: @unchecked Sendable {
 
         let decoded = try JSONDecoder().decode(TranscriptionResponse.self, from: data)
         let text = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
+        guard !text.isEmpty, !Self.isPromptEcho(text, prompt: prompt) else {
             throw OpenAIClientError.emptyTranscription
         }
 

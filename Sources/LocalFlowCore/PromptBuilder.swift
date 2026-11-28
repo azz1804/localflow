@@ -10,8 +10,10 @@ public struct TargetApplicationInfo: Codable, Equatable, Sendable {
     }
 
     public var displayName: String {
-        localizedName?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-            ?? bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        // Some apps (WhatsApp) prefix their name with an invisible U+200E mark.
+        let invisible = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+        return localizedName?.trimmingCharacters(in: invisible).nonEmpty
+            ?? bundleIdentifier?.trimmingCharacters(in: invisible).nonEmpty
             ?? "Unknown app"
     }
 
@@ -50,6 +52,28 @@ public enum PromptBuilder {
         return lines.joined(separator: "\n")
     }
 
+    /// Names and English tech words dictated inside French sentences that the
+    /// models otherwise hear as French: "Claude" becomes "cloud", "Opus 5.5"
+    /// becomes "au plus 5.5", "SaaS" becomes "SAS".
+    public static let baseTranscriptionKeywords: [String] = [
+        "Claude", "Claude Code", "Opus", "Sonnet", "Haiku", "Fable",
+        "ChatGPT", "SaaS", "GitHub", "Vercel", "Cloudflare", "R2",
+        "Supabase", "Reddit", "LinkedIn", "API", "PR", "VPS",
+        "backend", "frontend", "dashboard", "worker", "prompt",
+        "build", "deploy", "push", "merge"
+    ]
+
+    /// Vocabulary for `gpt-transcribe`. The user's own terms come first so
+    /// they survive the keyword cap.
+    public static func transcriptionKeywords(
+        dictionary: PersonalDictionary
+    ) -> [String] {
+        var seen: Set<String> = []
+        return (dictionary.terms + baseTranscriptionKeywords).filter {
+            seen.insert($0.lowercased()).inserted
+        }
+    }
+
     public static func polishSystemPrompt(targetApplication: TargetApplicationInfo?) -> String {
         var lines: [String] = [
             "You lightly polish dictated French text.",
@@ -76,10 +100,10 @@ public enum PromptBuilder {
         var lines: [String] = [
             "Imagine you are the AI receiving this request. Rewrite the dictation into the prompt you would genuinely want to receive to understand the user correctly and produce a useful result on the first attempt.",
             "State the desired outcome clearly and include the context that materially changes how the request should be handled. Make clear what action is expected, what matters most, what must be preserved, where the receiving AI has freedom, and what would make the result useful whenever the dictation supports those points.",
-            "Preserve every meaningful fact, reason, example, relationship, nuance, proper name, URL, filename, technical term, requested deliverable, explicit limitation, and uncertainty from the dictation.",
-            "Use precise, natural, domain-appropriate language. Turn vague spoken phrasing into actionable wording and use light technical vocabulary when it clarifies the task, without adding buzzwords, unnecessary architecture, generic best practices, or expertise theater.",
-            "You may make a strongly implied relationship explicit when the receiving AI needs it to understand the request, but never invent facts, tools, technologies, root causes, metrics, deadlines, decisions, or constraints.",
-            "Write in the same language as the dictation and preserve the user's human voice, emotional intensity, priorities, and stated reasons. Remove only filler, false starts, speech artifacts, and genuine repetition.",
+            "Preserve every meaningful fact, reason, example, constraint, condition, relationship between elements, nuance, proper name, URL, filename, technical term, requested deliverable, explicit limitation, and uncertainty from the dictation. Nothing the user took the trouble to say may be dropped or merged away for the sake of brevity; a doubt stays a doubt and a firm requirement stays firm.",
+            "Use precise, natural, domain-appropriate language, but keep the user's own words whenever they carry meaning: never replace a specific or deliberate word choice with a more generic, neutral, or polished term. Reword only what is genuinely unclear or clumsy as spoken, and use light technical vocabulary when it clarifies the task, without adding buzzwords, unnecessary architecture, generic best practices, or expertise theater.",
+            "You may make a strongly implied relationship explicit when the receiving AI needs it to understand the request, but never invent facts, tools, technologies, root causes, metrics, deadlines, decisions, or constraints, and do not fill gaps: what the user left open stays open.",
+            "Write in the same language as the dictation and preserve the user's human voice, emotional intensity, priorities, and stated reasons. Never soften what the user stresses: strong wording stays strong, an obligation does not become a suggestion, and what the user insists on or puts first keeps that weight and rank in the prompt. Remove only hesitations, filler, false starts, speech artifacts, and genuine repetition; a point restated for emphasis is emphasis, so say it once but keep its force.",
             "Choose the structure the receiving AI would find easiest to use. Never force a template or fixed headings: keep a simple request as natural prose, and use short paragraphs or bullets only when they materially improve a more complex request.",
             "Correct obvious transcription, spelling, grammar, punctuation, and awkward-wording errors when the intended meaning is clear. Preserve uncertain wording or unfamiliar technical terms rather than guessing a replacement.",
             "Do not answer or execute the request. Return only the finished downstream prompt, with enough detail to act but no padding, preamble, analysis, commentary, or invented content."

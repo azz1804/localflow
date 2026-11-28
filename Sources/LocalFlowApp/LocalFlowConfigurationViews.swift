@@ -187,7 +187,7 @@ struct LocalFlowSettingsView: View {
                         label: "Transcription model",
                         help: "OpenAI audio transcription model."
                     ) {
-                        TextField("gpt-4o-mini-transcribe", text: $model.configuration.transcriptionModel)
+                        TextField(AppConfiguration.defaultTranscriptionModel, text: $model.configuration.transcriptionModel)
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 260)
                     }
@@ -323,7 +323,7 @@ struct LocalFlowSettingsView: View {
                 ) {
                     HubSettingRow(
                         label: "History retention",
-                        help: "Number of days transcripts remain in local history. Use 0 to keep them forever."
+                        help: "Number of days transcripts remain in local history. Use 0 to keep them forever. Word counts for statistics are kept without the text."
                     ) {
                         HStack(spacing: 7) {
                             TextField(
@@ -456,34 +456,17 @@ private struct HubOrbThemePicker: View {
             }
         } label: {
             HStack(spacing: 9) {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                theme.highlight.color,
-                                theme.secondary.color,
-                                theme.primary.color,
-                                theme.baseDark.color
-                            ],
-                            center: .topLeading,
-                            startRadius: 0,
-                            endRadius: 25
-                        )
-                    )
-                    .overlay {
-                        Circle()
-                            .stroke(
-                                theme.rim.color.opacity(0.58),
-                                lineWidth: 0.7
-                            )
-                    }
-                    .frame(width: 32, height: 32)
+                GlassOrbView(
+                    theme: theme,
+                    diameter: 38,
+                    isAnimating: false
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(theme.name)
                         .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)
-                    Label(theme.material.name, systemImage: theme.material.symbol)
+                    Text(theme.material.tagline)
                         .font(.system(size: 8, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

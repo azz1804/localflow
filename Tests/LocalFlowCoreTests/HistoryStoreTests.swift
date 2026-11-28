@@ -1,8 +1,29 @@
 import Foundation
+import SQLite3
 import XCTest
 @testable import LocalFlowCore
 
 final class HistoryStoreTests: XCTestCase {
+    func testStatisticsLoadEntireHistoryBeyondFiveHundredRecords() throws {
+        try withStore { store, url in
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            var data = Data()
+            for index in 0..<601 {
+                data.append(try encoder.encode(record(text: "two words", timestamp: Double(index))))
+                data.append(0x0A)
+            }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+            let stats = DictationInsightsCalculator.make(records: try store.load())
+            XCTAssertEqual(stats.totalDictations, 601)
+            XCTAssertEqual(stats.totalWords, 1202)
+            // A later append through another store must appear after reloading.
+            try HistoryStore(url: url).append(record(text: "new", timestamp: 602))
+            XCTAssertEqual(try store.load().count, 602)
+        }
+    }
+
     func testAppendLoadPruneAndClear() throws {
         try withStore { store, _ in
             let old = record(text: "ancien", timestamp: 100)
@@ -19,6 +40,68 @@ final class HistoryStoreTests: XCTestCase {
             try store.clear()
             XCTAssertEqual(try store.load(), [])
             XCTAssertEqual(try store.count(), 0)
+        }
+    }
+
+    func testPruneKeepsTextFreeMetricsForLifetimeStatistics() throws {
+        try withStore { store, _ in
+            let old = record(text: "ancien mot", timestamp: 100)
+            let recent = record(text: "récent", timestamp: 200_000)
+            try store.append(old)
+            try store.append(recent)
+
+            try store.prune(retentionDays: 1, now: Date(timeIntervalSince1970: 200_000))
+
+            XCTAssertEqual(try store.load().map(\.id), [recent.id])
+            let metrics = try store.loadMetrics()
+            XCTAssertEqual(metrics.map(\.id), [recent.id, old.id])
+            XCTAssertEqual(metrics.last?.words, 2)
+            XCTAssertEqual(DictationInsightsCalculator.make(metrics: metrics).totalWords, 3)
+        }
+    }
+
+    func testClearAlsoErasesMetrics() throws {
+        try withStore { store, _ in
+            try store.append(record(text: "one", timestamp: 100))
+            try store.clear()
+            XCTAssertEqual(try store.loadMetrics(), [])
+        }
+    }
+
+    func testRetriedRecordAfterPruneIsCountedOnce() throws {
+        try withStore { store, _ in
+            let job = record(text: "retried", timestamp: 100)
+            try store.append(job)
+            try store.prune(retentionDays: 1, now: Date(timeIntervalSince1970: 200_000))
+            XCTAssertEqual(try store.load(), [])
+
+            // A late retry of the same job id must not count its words twice.
+            try store.append(job)
+            XCTAssertEqual(try store.loadMetrics().map(\.id), [job.id])
+        }
+    }
+
+    func testMetricsAreBackfilledForHistorySavedBeforeMetricsExisted() throws {
+        try withStore { _, url in
+            let saved = record(text: "saved before metrics", timestamp: 100)
+            let payload = try XCTUnwrap(String(data: encoded(saved), encoding: .utf8))
+            let databaseURL = url.deletingPathExtension().appendingPathExtension("sqlite3")
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            var database: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+            let sql = """
+                CREATE TABLE dictation_records (id TEXT PRIMARY KEY NOT NULL, created_at REAL NOT NULL, payload BLOB NOT NULL);
+                INSERT INTO dictation_records VALUES ('\(saved.id.uuidString)', 100, CAST('\(payload)' AS BLOB));
+                """
+            XCTAssertEqual(sqlite3_exec(database, sql, nil, nil, nil), SQLITE_OK)
+            sqlite3_close(database)
+
+            let metrics = try HistoryStore(url: url).loadMetrics()
+            XCTAssertEqual(metrics.map(\.id), [saved.id])
+            XCTAssertEqual(metrics.first?.words, 3)
         }
     }
 

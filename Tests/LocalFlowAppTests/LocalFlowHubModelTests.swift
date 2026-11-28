@@ -14,6 +14,7 @@ final class LocalFlowHubModelTests: XCTestCase {
             configuration: AppConfiguration(),
             dictionary: .empty,
             historyRecords: [first, second],
+            historyMetrics: [first, second].map(DictationMetric.init(record:)),
             diagnosticInfo: diagnosticInfo
         )
 
@@ -31,6 +32,7 @@ final class LocalFlowHubModelTests: XCTestCase {
             configuration: AppConfiguration(),
             dictionary: .empty,
             historyRecords: [messages, terminal],
+            historyMetrics: [messages, terminal].map(DictationMetric.init(record:)),
             diagnosticInfo: diagnosticInfo
         )
 
@@ -50,6 +52,7 @@ final class LocalFlowHubModelTests: XCTestCase {
             configuration: AppConfiguration(),
             dictionary: .empty,
             historyRecords: [older],
+            historyMetrics: [DictationMetric(record: older)],
             diagnosticInfo: diagnosticInfo
         )
 
@@ -59,6 +62,29 @@ final class LocalFlowHubModelTests: XCTestCase {
         XCTAssertEqual(model.selectedHistoryID, newest.id)
         XCTAssertEqual(model.insights.totalWords, 5)
         XCTAssertEqual(model.insights.totalDictations, 2)
+    }
+
+    @MainActor
+    func testInsightsIncludeExpiredDictationsKeptAsMetrics() {
+        let expired = record(text: "one two three", app: "Messages")
+        let retained = record(text: "four", app: "Terminal")
+        let model = LocalFlowHubModel()
+
+        model.update(
+            configuration: AppConfiguration(),
+            dictionary: .empty,
+            historyRecords: [retained],
+            historyMetrics: [retained, expired].map(DictationMetric.init(record:)),
+            diagnosticInfo: diagnosticInfo
+        )
+
+        XCTAssertEqual(model.historyRecords.map(\.id), [retained.id])
+        XCTAssertEqual(model.insights.totalWords, 4)
+        XCTAssertEqual(model.insights.totalDictations, 2)
+
+        model.clearHistoryHandler = { .success(()) }
+        model.clearHistory()
+        XCTAssertEqual(model.insights, .empty)
     }
 
     @MainActor

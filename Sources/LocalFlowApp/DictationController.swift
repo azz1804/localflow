@@ -431,7 +431,9 @@ final class DictationController {
             return
         }
 
-        guard result.durationSeconds >= 0.25 else {
+        // Accidental taps last about 0.3 s and make every model invent text
+        // (or return its prompt); the shortest real dictation is above 1 s.
+        guard result.durationSeconds >= Self.minimumRecordingDuration else {
             removeTemporaryFile(result.fileURL)
             clearFinalizationOwnership()
             resetRecordingState()
@@ -570,7 +572,7 @@ final class DictationController {
 
         do {
             let result = try audioRecorder.stop()
-            guard result.durationSeconds >= 0.25 else {
+            guard result.durationSeconds >= Self.minimumRecordingDuration else {
                 removeTemporaryFile(result.fileURL)
                 return
             }
@@ -823,11 +825,22 @@ final class DictationController {
         )
 
         let parameters = job.parameters
-        let prompt = PromptBuilder.transcriptionPrompt(
+        // gpt-transcribe gets the vocabulary as keywords and no prompt: a
+        // vocabulary written into the prompt makes it invent whole sentences
+        // on silent recordings.
+        let usesKeywords = OpenAIClient.usesKeywordVocabulary(
+            model: parameters.transcriptionModel
+        )
+        let prompt = usesKeywords ? "" : PromptBuilder.transcriptionPrompt(
             dictionary: parameters.dictionary,
             targetApplication: job.targetApplication,
             language: parameters.transcriptionLanguage
         )
+        let keywords = usesKeywords
+            ? PromptBuilder.transcriptionKeywords(
+                dictionary: parameters.dictionary
+            )
+            : []
         let inferenceStartedAt = ProcessInfo.processInfo.systemUptime
         var uploadURL = optimizedUpload.fileURL
         var retriedWithOriginalAudio = false
@@ -837,7 +850,8 @@ final class DictationController {
                     fileURL: uploadURL,
                     model: parameters.transcriptionModel,
                     language: parameters.transcriptionLanguage,
-                    prompt: prompt
+                    prompt: prompt,
+                    keywords: keywords
                 )
                 try Task.checkCancellation()
                 job.emptyTranscriptionResponseCount = nil
@@ -1183,6 +1197,7 @@ final class DictationController {
     }
 
     private static let maximumEmptyTranscriptionResponses = 3
+    static let minimumRecordingDuration: TimeInterval = 0.6
 
     static func setupGuidance(for error: Error) -> String? {
         guard let error = error as? OpenAIClientError else {

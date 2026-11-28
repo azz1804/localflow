@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appSupportURL = LocalFlowPaths.appSupportDirectory
     private var historyURL = LocalFlowPaths.appSupportDirectory.appendingPathComponent("history.jsonl")
     private var historyRecordsCache: [DictationRecord] = []
+    private var historyMetricsCache: [DictationMetric] = []
 
     private var statusItem: NSStatusItem?
     private var dictationController: DictationController?
@@ -230,10 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 retentionDays: configuration.historyRetentionDays
             )
             historyRecordsCache = try historyStore.load()
+            historyMetricsCache = try historyStore.loadMetrics()
         } catch {
             // History is valuable but must not prevent recording/hotkeys from
             // starting. Durable jobs will retry their append when storage heals.
             historyRecordsCache = []
+            historyMetricsCache = []
             LocalFlowLogger.log(
                 "History startup degraded error=\(error.localizedDescription)"
             )
@@ -730,6 +733,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presentMainWindow(selectHistory: Bool, selectHome: Bool = false) {
+        var historyLoadError: String?
+        do {
+            let historyStore = HistoryStore(url: historyURL)
+            historyRecordsCache = try historyStore.load()
+            historyMetricsCache = try historyStore.loadMetrics()
+        } catch {
+            // Keep the last known data and make stale statistics visible.
+            historyLoadError = "History could not be refreshed. Showing last loaded statistics."
+            LocalFlowLogger.log("History refresh failed error=\(error.localizedDescription)")
+        }
         refreshOrbProgression()
         let settingsWindowController = self.settingsWindowController ?? SettingsWindowController()
         configureSettingsWindowCallbacks(settingsWindowController)
@@ -737,6 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             configuration: configuration,
             dictionary: dictionary,
             historyRecords: loadHistoryRecords(),
+            historyMetrics: historyMetricsCache,
             envSource: envSourceURL,
             dictionarySource: dictionarySourceURL,
             historyURL: historyURL,
@@ -744,6 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             diagnosticInfo: makeDiagnosticInfo()
         )
         settingsWindowController.updateUpdatePresentation(updatePresentation)
+        settingsWindowController.showHistoryLoadError(historyLoadError)
         if selectHome {
             settingsWindowController.selectHomeTab()
         } else if selectHistory {
@@ -1003,6 +1018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let historyStore = HistoryStore(url: self.historyURL)
                 try historyStore.prune(retentionDays: updatedConfiguration.historyRetentionDays)
                 self.historyRecordsCache = try historyStore.load()
+                self.historyMetricsCache = try historyStore.loadMetrics()
                 self.refreshOrbProgression()
                 self.dictationController?.updateConfiguration(updatedConfiguration, dictionary: self.dictionary)
                 self.doubleClapController?.update(
@@ -1045,6 +1061,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try HistoryStore(url: self.historyURL).clear()
                 self.historyRecordsCache = []
+                self.historyMetricsCache = []
                 self.floatingBarController?.updateTotalWords(
                     0,
                     overrideID: self.configuration.orbThemeOverride
@@ -1308,12 +1325,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func cacheHistoryRecord(_ record: DictationRecord) {
         historyRecordsCache.removeAll { $0.id == record.id }
         historyRecordsCache.insert(record, at: 0)
+        historyMetricsCache.removeAll { $0.id == record.id }
+        historyMetricsCache.insert(DictationMetric(record: record), at: 0)
     }
 
     private func refreshOrbProgression() {
-        let totalWords = DictationInsightsCalculator.make(
-            records: loadHistoryRecords()
-        ).totalWords
+        // Metrics outlive transcript retention, so the orb never regresses.
+        let totalWords = historyMetricsCache.reduce(0) { $0 + $1.words }
         floatingBarController?.updateTotalWords(
             totalWords,
             overrideID: configuration.orbThemeOverride

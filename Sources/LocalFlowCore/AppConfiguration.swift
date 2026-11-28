@@ -42,6 +42,25 @@ public struct AppConfiguration: Equatable, Sendable {
         }
     }
 
+    public static let defaultTranscriptionModel = "gpt-transcribe"
+
+    /// OpenAI retires these on 2027-02-26. Existing .env files still name
+    /// them because the app used to write them as its default, so they are
+    /// upgraded on load. Dated snapshots are left as chosen.
+    static let retiredTranscriptionModels: Set<String> = [
+        "gpt-4o-mini-transcribe",
+        "gpt-4o-transcribe"
+    ]
+
+    static func resolvedTranscriptionModel(_ value: String?) -> String {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty,
+              !retiredTranscriptionModels.contains(value.lowercased()) else {
+            return defaultTranscriptionModel
+        }
+        return value
+    }
+
     public var isOpenAIConfigured: Bool {
         guard let openAIAPIKey else {
             return false
@@ -53,7 +72,7 @@ public struct AppConfiguration: Equatable, Sendable {
 
     public init(
         openAIAPIKey: String? = nil,
-        transcriptionModel: String = "gpt-4o-mini-transcribe",
+        transcriptionModel: String = AppConfiguration.defaultTranscriptionModel,
         transcriptionLanguage: String = "fr",
         enablePolish: Bool = false,
         polishModel: String = "gpt-4o-mini",
@@ -94,7 +113,9 @@ public struct AppConfiguration: Equatable, Sendable {
     public init(env: [String: String]) {
         self.init(
             openAIAPIKey: env["OPENAI_API_KEY"],
-            transcriptionModel: env["TRANSCRIPTION_MODEL"]?.nonEmpty ?? "gpt-4o-mini-transcribe",
+            transcriptionModel: Self.resolvedTranscriptionModel(
+                env["TRANSCRIPTION_MODEL"]
+            ),
             transcriptionLanguage: env["TRANSCRIPTION_LANGUAGE"]?.nonEmpty ?? "fr",
             enablePolish: Self.boolValue(env["ENABLE_POLISH"], default: false),
             polishModel: env["POLISH_MODEL"]?.nonEmpty ?? "gpt-4o-mini",
