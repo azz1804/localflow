@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LocalFlowCore
 import QuartzCore
+import SwiftUI
 
 /// A synchronous foreign callback can safely carry its arguments across the
 /// bridge below because the value never escapes the callback's main-thread
@@ -896,6 +897,11 @@ final class FloatingBarView: NSView {
     private var orbStrandLayers: [CAShapeLayer] = []
     private let orbHighlightLayer = CAGradientLayer()
     private let orbRimLayer = CAShapeLayer()
+    /// The visible orb: a glass sphere rendered by `GlassOrbRenderer`, the
+    /// same renderer as the Hub. The older gradient and shape layers are kept
+    /// for geometry but stay hidden.
+    private let orbGlassLayer = CALayer()
+    private var lastOrbGlassRender: CFTimeInterval = 0
     private var orbTheme = OrbEvolution.progression(forWords: 0).theme
     private var barPalette: FloatingBarPalette {
         FloatingBarPalette(theme: orbTheme)
@@ -1321,6 +1327,17 @@ final class FloatingBarView: NSView {
             "opacity": NSNull()
         ]
         orbContainerLayer.addSublayer(orbRimLayer)
+
+        orbClipLayer.isHidden = true
+        orbRimLayer.isHidden = true
+        orbGlassLayer.contentsGravity = .resizeAspect
+        orbGlassLayer.actions = [
+            "contents": NSNull(),
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "frame": NSNull()
+        ]
+        orbContainerLayer.addSublayer(orbGlassLayer)
         applyOrbTheme()
     }
 
@@ -1381,6 +1398,42 @@ final class FloatingBarView: NSView {
             glitterLayer.opacity = 0
         }
         resetOrbMaterialLayers()
+        renderGlassOrb(
+            time: reduceMotion ? 0 : CACurrentMediaTime() * orbTheme.motionSpeed,
+            energy: 0,
+            force: true
+        )
+    }
+
+    private func renderGlassOrb(
+        time: TimeInterval,
+        energy: CGFloat,
+        force: Bool
+    ) {
+        let now = CACurrentMediaTime()
+        guard force || now - lastOrbGlassRender >= 1.0 / 30 else {
+            return
+        }
+        let size = orbGlassLayer.bounds.size
+        guard size.width > 1, size.height > 1 else {
+            return
+        }
+        lastOrbGlassRender = now
+        let theme = orbTheme
+        let renderer = ImageRenderer(
+            content: Canvas { context, canvasSize in
+                GlassOrbRenderer.draw(
+                    in: &context,
+                    size: canvasSize,
+                    theme: theme,
+                    time: time,
+                    energy: energy
+                )
+            }
+            .frame(width: size.width, height: size.height)
+        )
+        renderer.scale = window?.backingScaleFactor ?? 2
+        orbGlassLayer.contents = renderer.cgImage
     }
 
     private func applySpectrumTheme() {
@@ -2303,6 +2356,22 @@ final class FloatingBarView: NSView {
         }
         orbHighlightLayer.frame = orbClipLayer.bounds
         orbRimLayer.frame = orbContainerLayer.bounds
+        // The renderer draws the sphere at 84% of its canvas to leave room for
+        // the glow, so the canvas is grown to keep the sphere at `orbSize`.
+        let glassOutset = orbSize * 0.1
+        let previousGlassSize = orbGlassLayer.bounds.size
+        orbGlassLayer.frame = orbContainerLayer.bounds.insetBy(
+            dx: -glassOutset,
+            dy: -glassOutset
+        )
+        orbGlassLayer.contentsScale = window?.backingScaleFactor ?? 2
+        if previousGlassSize != orbGlassLayer.bounds.size {
+            renderGlassOrb(
+                time: reduceMotion ? 0 : CACurrentMediaTime() * orbTheme.motionSpeed,
+                energy: 0,
+                force: true
+            )
+        }
 
         if case .recording = status {
             updateSpectrumLayers()
@@ -2450,6 +2519,7 @@ final class FloatingBarView: NSView {
             y: 0.12 + motion.tilt.height * 0.04
         )
         applyOrbLiquidMotion(motion)
+        renderGlassOrb(time: phase, energy: voiceEnergy, force: false)
         CATransaction.commit()
     }
 
@@ -2658,6 +2728,7 @@ final class FloatingBarView: NSView {
                 : 0
         )
         applyOrbLiquidMotion(motion)
+        renderGlassOrb(time: 0, energy: 0, force: true)
         CATransaction.commit()
     }
 

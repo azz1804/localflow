@@ -938,42 +938,91 @@ struct ReferenceLiquidOrbSurface: View {
 struct LocalFlowHistoryView: View {
     @ObservedObject var model: LocalFlowHubModel
     @State private var showingClearConfirmation = false
+    @State private var modeFilter: HistoryModeFilter = .all
+    @State private var showsSpokenText = false
+
+    enum HistoryModeFilter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case raw = "Raw"
+        case prompt = "Prompt"
+        case mail = "Mail"
+
+        var id: String { rawValue }
+
+        func matches(_ mode: DictationOutputMode) -> Bool {
+            switch self {
+            case .all:
+                return true
+            case .raw:
+                return mode == .transcript || mode == .polish
+            case .prompt:
+                return mode == .prompt
+            case .mail:
+                return mode == .email
+            }
+        }
+    }
+
+    private var groups: [LocalFlowHistoryGroup] {
+        model.historyGroups.compactMap { group in
+            let records = group.records.filter {
+                modeFilter.matches($0.resolvedOutputMode)
+            }
+            return records.isEmpty
+                ? nil
+                : LocalFlowHistoryGroup(date: group.date, records: records)
+        }
+    }
+
+    private var visibleCount: Int {
+        groups.reduce(0) { $0 + $1.records.count }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             HubPageHeader(
                 eyebrow: "Your private archive",
                 title: "History",
-                subtitle: "\(model.filteredHistoryRecords.count) transcripts stored locally"
+                subtitle: "\(visibleCount) dictations on this Mac · text only, audio is deleted after transcription"
             ) {
-                HStack(spacing: 10) {
-                    HubSearchField(text: $model.historySearch, placeholder: "Search transcripts")
-                        .frame(width: 250)
-
-                    Button {
-                        showingClearConfirmation = true
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(HubSecondaryButtonStyle())
-                    .disabled(model.historyRecords.isEmpty)
+                Button {
+                    showingClearConfirmation = true
+                } label: {
+                    Label("Clear", systemImage: "trash")
                 }
+                .buttonStyle(HubSecondaryButtonStyle())
+                .disabled(model.historyRecords.isEmpty)
             }
 
-            HubCard(padding: 0) {
-                HSplitView {
-                    historyList
-                        .frame(minWidth: 360, idealWidth: 430)
+            HStack(spacing: 10) {
+                HubSearchField(text: $model.historySearch, placeholder: "Search words, apps…")
+                    .frame(maxWidth: .infinity)
+                HubSegmentedControl(
+                    options: HistoryModeFilter.allCases,
+                    selection: $modeFilter,
+                    title: \.rawValue
+                )
+            }
 
+            HStack(alignment: .top, spacing: 14) {
+                HubCard(padding: 6) {
+                    historyList
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(width: 380)
+                .frame(maxHeight: .infinity)
+
+                HubCard(padding: 0) {
                     historyDetail
-                        .frame(minWidth: 320)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxHeight: .infinity)
         }
         .padding(.horizontal, 30)
-        .padding(.top, 34)
-        .padding(.bottom, 30)
+        .padding(.top, 28)
+        .padding(.bottom, 28)
         .confirmationDialog(
             "Clear your history?",
             isPresented: $showingClearConfirmation
@@ -985,142 +1034,224 @@ struct LocalFlowHistoryView: View {
         } message: {
             Text("This permanently removes all locally stored text transcripts.")
         }
+        .onChange(of: model.selectedHistoryID) { _ in
+            showsSpokenText = false
+        }
     }
 
     private var historyList: some View {
         Group {
-            if model.filteredHistoryRecords.isEmpty {
+            if groups.isEmpty {
                 HubEmptyState(
-                    symbol: model.historySearch.isEmpty ? "clock.arrow.circlepath" : "magnifyingglass",
-                    title: model.historySearch.isEmpty ? "No history yet" : "No matching transcripts",
-                    message: model.historySearch.isEmpty
+                    symbol: model.historySearch.isEmpty && modeFilter == .all ? "clock.arrow.circlepath" : "magnifyingglass",
+                    title: model.historySearch.isEmpty && modeFilter == .all ? "No history yet" : "No matching transcripts",
+                    message: model.historySearch.isEmpty && modeFilter == .all
                         ? "Your dictations will be saved here automatically."
-                        : "Try another word, application name, or phrase."
+                        : "Try another word, application name, or mode."
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 9, pinnedViews: .sectionHeaders) {
-                        ForEach(model.historyGroups) { group in
-                            Section {
-                                ForEach(group.records) { record in
-                                    HubTranscriptRow(
-                                        record: record,
-                                        isSelected: model.selectedHistoryID == record.id
-                                    ) {
-                                        model.selectedHistoryID = record.id
-                                    } copy: {
-                                        model.copy(record)
-                                    }
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(groups) { group in
+                            Text(HubFormat.groupDate(group.date).uppercased())
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .tracking(1)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 12)
+                                .padding(.bottom, 4)
+
+                            ForEach(group.records) { record in
+                                HubTranscriptRow(
+                                    record: record,
+                                    isSelected: model.selectedHistoryRecord?.id == record.id
+                                ) {
+                                    model.selectedHistoryID = record.id
+                                } copy: {
+                                    model.copy(record)
                                 }
-                            } header: {
-                                Text(HubFormat.groupDate(group.date))
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .tracking(0.8)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 18)
-                                    .padding(.top, 12)
-                                    .padding(.bottom, 4)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(HubPalette.card)
                             }
                         }
                     }
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 8)
                 }
             }
         }
-        .background(HubPalette.card)
     }
 
     private var historyDetail: some View {
         Group {
             if let record = model.selectedHistoryRecord {
+                let hasSpokenVersion = record.transcribedText != record.finalText
+                let words = DictationInsightsCalculator.wordCount(in: record.finalText)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(record.targetApplication?.displayName ?? "Unknown app")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(HubPalette.purple)
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(alignment: .center, spacing: 12) {
+                            HubAppTile(name: record.targetApplication?.displayName ?? "Unknown app", size: 40)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(record.targetApplication?.displayName ?? "Unknown app") · \(record.resolvedOutputMode.compactDisplayName)")
+                                    .font(.system(size: 15, weight: .semibold))
                                 Text(record.createdAt.formatted(date: .long, time: .shortened))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer()
+
+                            Spacer(minLength: 8)
+
+                            HStack(spacing: 6) {
+                                HubInfoPill(symbol: "text.alignleft", text: "\(words) words")
+                                if let duration = record.durationSeconds, duration > 0 {
+                                    HubInfoPill(symbol: "timer", text: HubFormat.preciseDuration(duration))
+                                    HubInfoPill(
+                                        symbol: "speedometer",
+                                        text: "\(Int((Double(words) / duration * 60).rounded())) wpm"
+                                    )
+                                }
+                            }
+                        }
+
+                        if hasSpokenVersion {
+                            HStack(spacing: 18) {
+                                detailTab("Pasted text", isSelected: !showsSpokenText) {
+                                    showsSpokenText = false
+                                }
+                                detailTab("What you said", isSelected: showsSpokenText) {
+                                    showsSpokenText = true
+                                }
+                                Spacer()
+                            }
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(HubPalette.border).frame(height: 1)
+                            }
+                        }
+
+                        Text(showsSpokenText && hasSpokenVersion ? record.transcribedText : record.finalText)
+                            .font(.system(size: 14))
+                            .foregroundStyle(showsSpokenText ? .secondary : .primary)
+                            .textSelection(.enabled)
+                            .lineSpacing(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(18)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color.black.opacity(0.28))
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(HubPalette.border, lineWidth: 0.75)
+                            }
+
+                        HStack(spacing: 8) {
                             Button {
                                 model.copy(record)
                             } label: {
                                 Label("Copy", systemImage: "doc.on.doc")
                             }
-                            .buttonStyle(HubSecondaryButtonStyle())
-                        }
-
-                        HStack(spacing: 9) {
-                            HubInfoPill(
-                                symbol: "textformat.abc",
-                                text: "\(DictationInsightsCalculator.wordCount(in: record.finalText)) words"
-                            )
-                            if let duration = record.durationSeconds {
-                                HubInfoPill(
-                                    symbol: "timer",
-                                    text: HubFormat.preciseDuration(duration)
-                                )
-                            }
-                            if record.resolvedOutputMode == .prompt {
-                                HubInfoPill(
-                                    symbol: "text.badge.sparkles",
-                                    text: "Prompt Mode"
-                                )
-                            } else if record.resolvedOutputMode == .email {
-                                HubInfoPill(
-                                    symbol: "envelope.fill",
-                                    text: "Mail"
-                                )
-                            } else if record.resolvedOutputMode == .polish {
-                                HubInfoPill(symbol: "sparkles", text: "Lissé (ancien)")
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text("FINAL TRANSCRIPT")
-                                .font(.system(size: 9, weight: .bold))
-                                .tracking(1)
-                                .foregroundStyle(.secondary)
-                            Text(record.finalText)
-                                .font(.system(size: 16, weight: .regular))
-                                .textSelection(.enabled)
-                                .lineSpacing(5)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        if record.transcribedText != record.finalText {
-                            Divider()
-                            VStack(alignment: .leading, spacing: 9) {
-                                Text("RAW TRANSCRIPTION")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .tracking(1)
-                                    .foregroundStyle(.secondary)
-                                Text(record.transcribedText)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                                    .lineSpacing(3)
-                            }
+                            .buttonStyle(HubPrimaryButtonStyle())
+                            Spacer()
                         }
                     }
-                    .padding(24)
+                    .padding(22)
                 }
             } else {
                 HubEmptyState(
                     symbol: "text.alignleft",
                     title: "Select a transcript",
-                    message: "Choose an item to inspect the full text and metadata."
+                    message: "Choose an item to see the full text and what you actually said."
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(HubPalette.softFill.opacity(0.32))
+    }
+
+    private func detailTab(
+        _ title: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .padding(.bottom, 9)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(isSelected ? Color.primary : .clear)
+                        .frame(height: 2)
+                }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A rounded square with the first letters of an application's name.
+struct HubAppTile: View {
+    let name: String
+    var size: CGFloat = 30
+
+    var body: some View {
+        Text(String(name.prefix(2)))
+            .font(.system(size: size * 0.34, weight: .semibold))
+            .foregroundStyle(Color.primary.opacity(0.85))
+            .frame(width: size, height: size)
+            .background(
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .stroke(Color.white.opacity(0.07), lineWidth: 0.75)
+            }
+    }
+}
+
+/// A macOS-style segmented control drawn to match the Hub.
+struct HubSegmentedControl<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: KeyPath<Option, String>
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = option == selection
+                Button {
+                    selection = option
+                } label: {
+                    Text(option[keyPath: title])
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color(white: 0.17))
+                                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .stroke(.white.opacity(0.08), lineWidth: 0.75)
+                                    }
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.black.opacity(0.3))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(HubPalette.border, lineWidth: 0.75)
+        }
+        .fixedSize()
     }
 }
 
@@ -1132,68 +1263,63 @@ private struct HubTranscriptRow: View {
 
     @State private var isHovering = false
 
+    private var appName: String {
+        record.targetApplication?.displayName ?? "Unknown app"
+    }
+
     var body: some View {
         Button(action: select) {
-            HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? HubPalette.purple.opacity(0.16)
-                                : HubPalette.softFill
-                        )
-                    Image(systemName: "waveform")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSelected ? HubPalette.purple : .secondary)
-                }
-                .frame(width: 36, height: 36)
+            HStack(alignment: .center, spacing: 11) {
+                HubAppTile(name: appName, size: 30)
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(record.finalText)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                         .multilineTextAlignment(.leading)
 
-                    HStack(spacing: 5) {
-                        Text(record.createdAt.formatted(date: .omitted, time: .shortened))
-                        Text("·")
-                        Text(record.targetApplication?.displayName ?? "Unknown app")
-                            .lineLimit(1)
-                    }
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
+                    Text("\(record.createdAt.formatted(date: .omitted, time: .shortened)) · \(appName) · \(DictationInsightsCalculator.wordCount(in: record.finalText)) words")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 4)
 
-                if isHovering || isSelected {
+                if isHovering {
                     Button(action: copy) {
                         Image(systemName: "doc.on.doc")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 26, height: 26)
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
-                    .background(HubPalette.softFill, in: RoundedRectangle(cornerRadius: 7))
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    .help("Copy")
+                } else {
+                    Text(record.resolvedOutputMode.compactDisplayName)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(HubModeTint.color(for: record.resolvedOutputMode))
+                        .padding(.horizontal, 7)
+                        .frame(height: 19)
+                        .background(Capsule().fill(Color.white.opacity(0.05)))
                 }
             }
-            .padding(11)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
             .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
                         isSelected
-                            ? HubPalette.purple.opacity(0.075)
-                            : Color.primary.opacity(isHovering ? 0.025 : 0)
+                            ? Color.white.opacity(0.075)
+                            : Color.white.opacity(isHovering ? 0.03 : 0)
                     )
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(
-                        isSelected ? HubPalette.purple.opacity(0.3) : .clear,
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(isSelected ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
             }
-            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
@@ -1202,6 +1328,7 @@ private struct HubTranscriptRow: View {
 
 struct LocalFlowInsightsView: View {
     @ObservedObject var model: LocalFlowHubModel
+    @State private var previewedThemeID: String?
 
     private let columns = [
         GridItem(.flexible(), spacing: 14),
@@ -1209,91 +1336,239 @@ struct LocalFlowInsightsView: View {
         GridItem(.flexible(), spacing: 14)
     ]
 
+    private var progression: OrbProgression {
+        OrbEvolution.progression(
+            forWords: model.insights.totalWords,
+            overrideID: model.configuration.orbThemeOverride
+        )
+    }
+
+    private var accent: Color {
+        progression.theme.secondary.color
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 HubPageHeader(
                     eyebrow: "Your voice in numbers",
                     title: "Words & Stats",
-                    subtitle: "Word counts are kept when transcripts expire · \(HubFormat.trackingSince(model.insights.firstDictationAt))"
+                    subtitle: "Every word you speak feeds your orb · counts are kept when transcripts expire"
                 )
+
+                orbJourney
 
                 LazyVGrid(columns: columns, spacing: 14) {
                     HubMetricCard(
                         title: "Total words",
                         value: HubFormat.number(model.insights.totalWords),
-                        caption: "\(model.insights.totalDictations) dictations",
-                        symbol: "text.word.spacing",
-                        tint: HubPalette.purple
+                        caption: "\(model.insights.totalDictations) dictations · \(HubFormat.trackingSince(model.insights.firstDictationAt))",
+                        symbol: "text.alignleft",
+                        tint: .secondary
                     )
                     HubMetricCard(
                         title: "Average speed",
-                        value: "\(Int(model.insights.averageWordsPerMinute.rounded())) WPM",
+                        value: "\(Int(model.insights.averageWordsPerMinute.rounded())) wpm",
                         caption: "transcribed words · timed sessions",
                         symbol: "gauge.with.dots.needle.67percent",
-                        tint: HubPalette.blue
+                        tint: .secondary
                     )
                     HubMetricCard(
                         title: "Voice time",
                         value: HubFormat.duration(model.insights.totalDurationSeconds),
                         caption: "captured locally",
-                        symbol: "mic.fill",
-                        tint: HubPalette.cyan
+                        symbol: "mic",
+                        tint: .secondary
                     )
                     HubMetricCard(
                         title: "Time saved",
                         value: HubFormat.duration(model.insights.estimatedTimeSavedSeconds),
-                        caption: "estimate · vs. typing at 40 WPM",
-                        symbol: "bolt.fill",
-                        tint: .orange
+                        caption: "vs. typing at 40 wpm",
+                        symbol: "hourglass",
+                        tint: .secondary
                     )
                     HubMetricCard(
                         title: "Active days",
                         value: "\(model.insights.activeDays)",
                         caption: "\(model.insights.currentStreakDays)-day current streak",
                         symbol: "calendar",
-                        tint: .green
+                        tint: .secondary
                     )
                     HubMetricCard(
                         title: "Typical dictation",
                         value: "\(Int(model.insights.medianDictationWords.rounded())) words",
                         caption: "median · longest \(HubFormat.number(model.insights.longestDictationWords)) words",
-                        symbol: "quote.bubble.fill",
-                        tint: .pink
+                        symbol: "quote.bubble",
+                        tint: .secondary
                     )
                 }
 
-                HStack(alignment: .top, spacing: 16) {
-                    activityTrend
-                        .frame(maxWidth: .infinity)
-                    voiceEquivalent
-                        .frame(width: 280)
-                }
+                activityTrend
 
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
                     topApplications
                         .frame(maxWidth: .infinity)
                     modeBreakdown
-                        .frame(width: 280)
+                        .frame(width: 300)
                 }
             }
             .padding(.horizontal, 30)
-            .padding(.top, 34)
+            .padding(.top, 28)
             .padding(.bottom, 36)
         }
     }
+
+    // MARK: Orb journey
+
+    private var orbJourney: some View {
+        let current = progression
+        let unlockedCount = OrbEvolution.themes.filter {
+            current.totalWords >= $0.unlockWords
+        }.count
+        let previewed = OrbEvolution.themes.first { $0.id == previewedThemeID } ?? current.theme
+
+        return HubCard(padding: 22) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .firstTextBaseline) {
+                    HubCardTitle(symbol: "circle.hexagongrid", title: "Orb journey")
+                    Spacer()
+                    Text("\(unlockedCount) of \(OrbEvolution.themes.count) materials unlocked")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    ZStack(alignment: .top) {
+                        GeometryReader { proxy in
+                            let step = proxy.size.width / CGFloat(OrbEvolution.themes.count)
+                            let filled = step * (CGFloat(max(0, unlockedCount - 1)) + (current.nextTheme == nil ? 0 : current.progressToNext))
+                            ZStack(alignment: .leading) {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(width: max(0, proxy.size.width - step), height: 1)
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.7))
+                                    .frame(width: max(0, min(proxy.size.width - step, filled)), height: 1)
+                            }
+                            .offset(x: step / 2, y: 30)
+                        }
+
+                        HStack(spacing: 0) {
+                            ForEach(OrbEvolution.themes) { theme in
+                                let unlocked = current.totalWords >= theme.unlockWords
+                                let isPreviewed = theme.id == previewed.id
+                                Button {
+                                    previewedThemeID = theme.id
+                                } label: {
+                                    VStack(spacing: 7) {
+                                        GlassOrbView(
+                                            theme: theme,
+                                            diameter: isPreviewed ? 60 : 50,
+                                            isAnimating: model.isHubAnimationActive && isPreviewed
+                                        )
+                                        .saturation(unlocked ? 1 : 0.1)
+                                        .brightness(unlocked ? 0 : -0.25)
+                                        .frame(height: 62)
+
+                                        Text(theme.name)
+                                            .font(.system(size: 10, weight: isPreviewed ? .semibold : .medium))
+                                            .foregroundStyle(unlocked || isPreviewed ? .primary : .secondary)
+                                            .lineLimit(1)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(
+                                                Capsule().fill(isPreviewed ? Color.white.opacity(0.1) : .clear)
+                                            )
+                                        Text(theme.unlockWords == 0 ? "Start" : HubFormat.compact(theme.unlockWords))
+                                            .font(.system(size: 9))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(width: 84)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(
+                                    unlocked
+                                        ? "\(theme.name), unlocked"
+                                        : "\(theme.name), locked, unlocks at \(theme.unlockWords) words"
+                                )
+                            }
+                        }
+                    }
+                    .frame(width: 84 * CGFloat(OrbEvolution.themes.count))
+                }
+
+                HStack(spacing: 20) {
+                    GlassOrbView(
+                        theme: previewed,
+                        diameter: 92,
+                        isAnimating: model.isHubAnimationActive
+                    )
+                    .saturation(current.totalWords >= previewed.unlockWords ? 1 : 0.35)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(journeyStatus(for: previewed, current: current))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .tracking(1)
+                            .foregroundStyle(.secondary)
+                        Text(previewed.name)
+                            .font(.system(size: 22, weight: .medium))
+                            .tracking(-0.5)
+                        Text(previewed.material.tagline)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Text(journeyHint(for: previewed, current: current))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(16)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.25))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(HubPalette.border, lineWidth: 0.75)
+                }
+            }
+        }
+    }
+
+    private func journeyStatus(for theme: OrbTheme, current: OrbProgression) -> String {
+        if theme.id == current.theme.id {
+            return "ACTIVE ORB"
+        }
+        if current.totalWords >= theme.unlockWords {
+            return "UNLOCKED"
+        }
+        return "LOCKED · UNLOCKS AT \(HubFormat.number(theme.unlockWords)) WORDS"
+    }
+
+    private func journeyHint(for theme: OrbTheme, current: OrbProgression) -> String {
+        if theme.id == current.theme.id {
+            return "Your current orb. It breathes on Home and listens in the recording bar."
+        }
+        if current.totalWords >= theme.unlockWords {
+            return "Already unlocked. Pick it in Settings › Orb Lab."
+        }
+        let remaining = theme.unlockWords - current.totalWords
+        let perDay = Double(model.insights.recentWeekWords) / 7
+        guard perDay >= 1 else {
+            return "\(HubFormat.number(remaining)) words to go."
+        }
+        let days = Int((Double(remaining) / perDay).rounded(.up))
+        return "\(HubFormat.number(remaining)) words to go — about \(days) \(days == 1 ? "day" : "days") at your 7-day pace."
+    }
+
+    // MARK: Activity
 
     private var activityTrend: some View {
         HubCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("14-day activity")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                        Text("Your daily dictated word count")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
+                    HubCardTitle(symbol: "chart.xyaxis.line", title: "14-day activity")
                     Spacer()
                     weekComparison
                 }
@@ -1306,10 +1581,7 @@ struct LocalFlowInsightsView: View {
                     .interpolationMethod(.monotone)
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [
-                                HubPalette.purple.opacity(0.34),
-                                HubPalette.purple.opacity(0.01)
-                            ],
+                            colors: [accent.opacity(0.3), accent.opacity(0.01)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -1320,8 +1592,8 @@ struct LocalFlowInsightsView: View {
                         y: .value("Words", stat.words)
                     )
                     .interpolationMethod(.monotone)
-                    .foregroundStyle(HubPalette.purple)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .foregroundStyle(accent)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                 }
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .day, count: 2)) {
@@ -1339,7 +1611,7 @@ struct LocalFlowInsightsView: View {
                             .foregroundStyle(HubPalette.border)
                     }
                 }
-                .frame(height: 220)
+                .frame(height: 200)
             }
         }
     }
@@ -1376,64 +1648,12 @@ struct LocalFlowInsightsView: View {
         return "last 7 days · \(sign)\(change)% vs previous 7"
     }
 
-    private var voiceEquivalent: some View {
-        HubCard {
-            VStack(alignment: .leading, spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [HubPalette.purple.opacity(0.18), HubPalette.blue.opacity(0.08)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    Image(systemName: "book.pages.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(HubPalette.purple)
-                }
-                .frame(width: 58, height: 58)
-
-                Text("You have spoken the equivalent of")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-
-                Text(equivalentText)
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
-
-                Text("Every word stays in your private, local history.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(3)
-            }
-        }
-    }
-
-    private var equivalentText: String {
-        let words = model.insights.totalWords
-        if words >= 50_000 {
-            return "\(max(1, words / 50_000)) short books"
-        }
-        if words >= 500 {
-            return "\(max(1, words / 500)) pages"
-        }
-        if words >= 40 {
-            return "\(max(1, words / 40)) messages"
-        }
-        return "your first page"
-    }
+    // MARK: Breakdown
 
     private var topApplications: some View {
         HubCard {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Where your voice works")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                    Text("Top applications by dictated words")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 16) {
+                HubCardTitle(symbol: "square.grid.2x2", title: "Where you speak")
 
                 if model.insights.topApplications.isEmpty {
                     HubEmptyState(
@@ -1443,37 +1663,23 @@ struct LocalFlowInsightsView: View {
                     )
                     .frame(height: 120)
                 } else {
-                    let maximum = Double(max(1, model.insights.topApplications.first?.words ?? 1))
-                    VStack(spacing: 13) {
+                    let maximum = CGFloat(max(1, model.insights.topApplications.first?.words ?? 1))
+                    VStack(spacing: 12) {
                         ForEach(Array(model.insights.topApplications.prefix(6)).indices, id: \.self) { index in
                             let app = model.insights.topApplications[index]
                             HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(HubPalette.purple.opacity(0.1))
-                                    Text(String(app.name.prefix(1)).uppercased())
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .foregroundStyle(HubPalette.purple)
-                                }
-                                .frame(width: 32, height: 32)
-
-                                VStack(alignment: .leading, spacing: 5) {
+                                HubAppTile(name: app.name, size: 28)
+                                VStack(alignment: .leading, spacing: 6) {
                                     HStack {
                                         Text(app.name)
-                                            .font(.system(size: 11, weight: .semibold))
+                                            .font(.system(size: 12, weight: .medium))
                                         Spacer()
                                         Text("\(HubFormat.number(app.words)) words")
                                             .font(.system(size: 10, weight: .medium))
+                                            .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                     }
-                                    ProgressView(value: Double(app.words), total: maximum)
-                                        .tint(
-                                            LinearGradient(
-                                                colors: [HubPalette.purple, HubPalette.blue],
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                        )
+                                    HubBar(fraction: CGFloat(app.words) / maximum, color: Color.white.opacity(0.75))
                                 }
                             }
                         }
@@ -1485,14 +1691,8 @@ struct LocalFlowInsightsView: View {
 
     private var modeBreakdown: some View {
         HubCard {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("How you dictate")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                    Text("Share of words produced per mode")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 16) {
+                HubCardTitle(symbol: "slider.horizontal.3", title: "How you write")
 
                 if model.insights.modeBreakdown.isEmpty {
                     HubEmptyState(
@@ -1502,38 +1702,63 @@ struct LocalFlowInsightsView: View {
                     )
                     .frame(height: 120)
                 } else {
-                    let total = Double(max(1, model.insights.totalWords))
-                    VStack(spacing: 13) {
-                        ForEach(model.insights.modeBreakdown) { stat in
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(HubPalette.blue.opacity(0.1))
-                                    Image(systemName: stat.mode.systemSymbolName)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(HubPalette.blue)
-                                }
-                                .frame(width: 32, height: 32)
-
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack {
-                                        Text(stat.mode.compactDisplayName)
-                                            .font(.system(size: 11, weight: .semibold))
-                                        Spacer()
-                                        Text("\(Int((Double(stat.words) / total * 100).rounded()))% · \(HubFormat.number(stat.dictations)) dictations")
-                                            .font(.system(size: 10, weight: .medium))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    ProgressView(value: Double(stat.words), total: total)
-                                        .tint(HubPalette.blue)
-                                }
+                    let total = CGFloat(max(1, model.insights.modeBreakdown.reduce(0) { $0 + $1.words }))
+                    GeometryReader { proxy in
+                        let gaps = CGFloat(max(0, model.insights.modeBreakdown.count - 1)) * 3
+                        let available: CGFloat = max(0, proxy.size.width - gaps)
+                        HStack(spacing: 3) {
+                            ForEach(model.insights.modeBreakdown) { stat in
+                                let share: CGFloat = CGFloat(stat.words) / total
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(HubModeTint.color(for: stat.mode))
+                                    .frame(width: max(3, available * share))
                             }
                         }
                     }
+                    .frame(height: 10)
+                    .clipShape(Capsule())
+
+                    VStack(spacing: 10) {
+                        ForEach(model.insights.modeBreakdown) { stat in
+                            HStack(spacing: 9) {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(HubModeTint.color(for: stat.mode))
+                                    .frame(width: 10, height: 10)
+                                Text(stat.mode.compactDisplayName)
+                                    .font(.system(size: 12, weight: .medium))
+                                Spacer()
+                                Text("\(HubFormat.number(stat.words)) words · \(Int((CGFloat(stat.words) / total * 100).rounded()))%")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Text("Median dictation: \(Int(model.insights.medianDictationWords.rounded())) words.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
+    }
+}
+
+/// A thin horizontal bar used for breakdowns.
+struct HubBar: View {
+    let fraction: CGFloat
+    let color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.07))
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(3, proxy.size.width * max(0, min(1, fraction))))
+            }
+        }
+        .frame(height: 4)
     }
 }
 
@@ -1605,12 +1830,12 @@ struct HubSearchField: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(HubPalette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(HubPalette.border, lineWidth: 1)
+                .stroke(HubPalette.border, lineWidth: 0.75)
         }
     }
 }
@@ -1623,8 +1848,8 @@ struct HubEmptyState: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(HubPalette.purple.opacity(0.7))
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(.secondary)
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
             Text(message)
@@ -1643,11 +1868,12 @@ private struct HubInfoPill: View {
 
     var body: some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 10, weight: .medium))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 9)
-            .frame(height: 25)
-            .background(HubPalette.softFill, in: Capsule())
+            .frame(height: 24)
+            .background(Color.white.opacity(0.06), in: Capsule())
+            .overlay { Capsule().stroke(HubPalette.border, lineWidth: 0.75) }
     }
 }
 
