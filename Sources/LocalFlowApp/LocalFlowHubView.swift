@@ -607,6 +607,8 @@ enum HubPalette {
     static let cardBottom = Color(red: 0.075, green: 0.075, blue: 0.082)
     static let softFill = Color.white.opacity(0.06)
     static let border = Color.white.opacity(0.07)
+    static let healthy = Color(red: 0.49, green: 0.89, blue: 0.69)
+    static let warning = Color(red: 0.96, green: 0.78, blue: 0.49)
 }
 
 enum HubRadius {

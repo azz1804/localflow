@@ -164,8 +164,10 @@ enum GlassOrbRenderer {
         theme: OrbTheme,
         time: TimeInterval,
         cursor: CGPoint = CGPoint(x: 0.5, y: 0.5),
-        interaction: CGFloat = 0
+        interaction: CGFloat = 0,
+        energy: CGFloat = 0
     ) {
+        let energy = max(0, min(1, energy))
         let profile = Self.profile(for: theme.material)
         let diameter = min(size.width, size.height) * 0.84
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -183,7 +185,7 @@ enum GlassOrbRenderer {
             glow.addFilter(.blur(radius: diameter * 0.08))
             glow.fill(
                 Path(ellipseIn: sphere.insetBy(dx: -diameter * 0.04, dy: -diameter * 0.04)),
-                with: .color(theme.secondary.color.opacity(profile.glow * 0.42 * glowPulse))
+                with: .color(theme.secondary.color.opacity(min(1, profile.glow * 0.42 * glowPulse * (1 + Double(energy) * 1.2))))
             )
         }
 
@@ -211,8 +213,9 @@ enum GlassOrbRenderer {
                     fields.addFilter(.blur(radius: diameter * profile.blur))
                     for field in profile.fields {
                         let angle = time * 2 * .pi / field.period + field.phase
-                        let x = field.x + field.driftX * CGFloat(sin(angle)) + pull.x
-                        let y = field.y + field.driftY * CGFloat(cos(angle * 0.83)) + pull.y
+                        let swell = 1 + energy * 0.6
+                        let x = field.x + field.driftX * swell * CGFloat(sin(angle)) + pull.x
+                        let y = field.y + field.driftY * swell * CGFloat(cos(angle * 0.83)) + pull.y
                         let rect = CGRect(
                             x: sphere.minX + (x - field.radiusX) * diameter,
                             y: sphere.minY + (y - field.radiusY) * diameter,

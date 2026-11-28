@@ -46,13 +46,13 @@ enum LocalFlowHubSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home:
-            return "house.fill"
+            return "house"
         case .history:
             return "clock.arrow.circlepath"
         case .insights:
-            return "chart.xyaxis.line"
+            return "chart.bar"
         case .dictionary:
-            return "character.book.closed.fill"
+            return "character.book.closed"
         case .settings:
             return "slider.horizontal.3"
         case .diagnostics:
