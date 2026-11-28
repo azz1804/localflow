@@ -74,6 +74,8 @@ struct LocalFlowHubView: View {
             LocalFlowInsightsView(model: model)
         case .dictionary:
             LocalFlowDictionaryView(model: model)
+        case .interface:
+            LocalFlowInterfaceView(model: model)
         case .settings:
             LocalFlowSettingsView(model: model)
         case .diagnostics:
@@ -210,8 +212,22 @@ private struct HubSidebar: View {
     @ObservedObject var model: LocalFlowHubModel
 
     private let primarySections: [LocalFlowHubSection] = [
-        .home, .history, .insights, .dictionary
+        .home, .history, .insights, .dictionary, .interface
     ]
+
+    private func badge(for section: LocalFlowHubSection) -> HubSidebarBadge? {
+        switch section {
+        case .history:
+            return model.historyRecords.isEmpty ? nil : .count(model.historyRecords.count)
+        case .dictionary:
+            let count = model.dictionarySuggestions.count
+            return count == 0 ? nil : .label("\(count) new")
+        case .diagnostics:
+            return model.diagnosticIssueCount == 0 ? nil : .warning
+        default:
+            return nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -219,18 +235,46 @@ private struct HubSidebar: View {
                 .padding(.top, 34)
                 .padding(.horizontal, 20)
 
+            Button {
+                model.selectedSection = .history
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Search transcripts")
+                        .font(.system(size: 12))
+                    Spacer()
+                }
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(.white.opacity(0.04))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(.white.opacity(0.06), lineWidth: 0.75)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.top, 22)
+
             Text("Workspace")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.42))
-                .padding(.top, 26)
-                .padding(.bottom, 10)
+                .padding(.top, 20)
+                .padding(.bottom, 8)
                 .padding(.horizontal, 22)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 ForEach(primarySections) { section in
                     HubSidebarButton(
                         section: section,
-                        isSelected: model.selectedSection == section
+                        isSelected: model.selectedSection == section,
+                        badge: badge(for: section)
                     ) {
                         model.selectedSection = section
                     }
@@ -254,7 +298,8 @@ private struct HubSidebar: View {
 
                 HubSidebarButton(
                     section: .diagnostics,
-                    isSelected: model.selectedSection == .diagnostics
+                    isSelected: model.selectedSection == .diagnostics,
+                    badge: badge(for: .diagnostics)
                 ) {
                     model.selectedSection = .diagnostics
                 }
@@ -297,16 +342,17 @@ private struct HubSidebar: View {
     private var shortcutCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "mic.fill")
-                    .foregroundStyle(.white.opacity(0.6))
+                Circle()
+                    .fill(HubPalette.healthy)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: HubPalette.healthy.opacity(0.7), radius: 5)
                 Text("Ready to listen")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: .green.opacity(0.7), radius: 5)
+                Text(model.configuration.outputMode.compactDisplayName)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
             }
 
             HStack(spacing: 6) {
@@ -328,9 +374,16 @@ private struct HubSidebar: View {
     }
 }
 
+enum HubSidebarBadge {
+    case count(Int)
+    case label(String)
+    case warning
+}
+
 private struct HubSidebarButton: View {
     let section: LocalFlowHubSection
     let isSelected: Bool
+    var badge: HubSidebarBadge? = nil
     let action: () -> Void
 
     @State private var isHovering = false
@@ -348,6 +401,27 @@ private struct HubSidebarButton: View {
                     .foregroundStyle(isSelected ? .white : .white.opacity(0.66))
 
                 Spacer()
+
+                switch badge {
+                case let .some(.count(value)):
+                    Text("\(value)")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.4))
+                case let .some(.label(text)):
+                    Text(text)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(Capsule().fill(.white.opacity(0.09)))
+                case .some(.warning):
+                    Circle()
+                        .fill(HubPalette.warning)
+                        .frame(width: 7, height: 7)
+                case .none:
+                    EmptyView()
+                }
             }
             .padding(.horizontal, 12)
             .frame(height: 36)

@@ -21,6 +21,7 @@ enum LocalFlowHubSection: String, CaseIterable, Identifiable {
     case history
     case insights
     case dictionary
+    case interface
     case settings
     case diagnostics
 
@@ -36,6 +37,8 @@ enum LocalFlowHubSection: String, CaseIterable, Identifiable {
             return "Words & Stats"
         case .dictionary:
             return "Dictionary"
+        case .interface:
+            return "Interface"
         case .settings:
             return "Settings"
         case .diagnostics:
@@ -53,6 +56,8 @@ enum LocalFlowHubSection: String, CaseIterable, Identifiable {
             return "chart.bar"
         case .dictionary:
             return "character.book.closed"
+        case .interface:
+            return "rectangle.on.rectangle"
         case .settings:
             return "slider.horizontal.3"
         case .diagnostics:
@@ -84,6 +89,9 @@ final class LocalFlowHubModel: ObservableObject {
     @Published var statusMessage = ""
     @Published var statusIsError = false
     @Published var updatePresentation: LocalFlowUpdatePresentation = .hidden
+    @Published var recordingBarIsCompact = UserDefaults.standard.bool(
+        forKey: "floatingBarIsCompact"
+    )
 
     var saveSettingsHandler: ((AppConfiguration) -> Result<Void, Error>)?
     var outputModeChangeHandler: ((DictationOutputMode) -> Result<Void, Error>)?
@@ -96,6 +104,7 @@ final class LocalFlowHubModel: ObservableObject {
     var openDiagnosticLogHandler: (() -> Void)?
     var retryHotkeysHandler: (() -> Void)?
     var installUpdateHandler: ((LocalFlowAvailableUpdate) -> Void)?
+    var recordingBarStyleHandler: ((Bool) -> Void)?
 
     private var statusTask: Task<Void, Never>?
     /// Includes dictations whose transcript expired; statistics use these.
@@ -246,6 +255,112 @@ final class LocalFlowHubModel: ObservableObject {
         }
     }
 
+    // MARK: Dictionary helpers
+
+    var dictionaryTerms: [String] {
+        termsText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Distinctive words heard in recent dictations that the dictionary does
+    /// not know yet, most frequent first.
+    var dictionarySuggestions: [String] {
+        let known = Set(dictionaryTerms.map { $0.lowercased() })
+        var counts: [String: Int] = [:]
+        for record in historyRecords.prefix(200) {
+            for word in Self.distinctiveWords(in: record.finalText)
+            where !known.contains(word.lowercased()) {
+                counts[word, default: 0] += 1
+            }
+        }
+        return counts
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .prefix(6)
+            .map(\.key)
+    }
+
+    func unknownWords(in record: DictationRecord) -> [String] {
+        let known = Set(dictionaryTerms.map { $0.lowercased() })
+        var seen = Set<String>()
+        return Self.distinctiveWords(in: record.finalText).filter {
+            !known.contains($0.lowercased()) && seen.insert($0.lowercased()).inserted
+        }
+    }
+
+    func addDictionaryTerms(_ words: [String], save: Bool) {
+        let known = Set(dictionaryTerms.map { $0.lowercased() })
+        let additions = words.filter { !known.contains($0.lowercased()) }
+        guard !additions.isEmpty else {
+            return
+        }
+        termsText = (dictionaryTerms + additions).joined(separator: "\n")
+        if save {
+            saveDictionary()
+        }
+    }
+
+    func removeDictionaryTerm(_ word: String) {
+        termsText = dictionaryTerms
+            .filter { $0 != word }
+            .joined(separator: "\n")
+    }
+
+    nonisolated static func distinctiveWords(in text: String) -> [String] {
+        let separators = CharacterSet.alphanumerics
+            .union(CharacterSet(charactersIn: "-+."))
+            .inverted
+        return text.components(separatedBy: separators).compactMap { raw in
+            let token = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".-+"))
+            guard token.count >= 3 else {
+                return nil
+            }
+            let letters = token.filter(\.isLetter)
+            guard !letters.isEmpty else {
+                return nil
+            }
+            let uppercase = letters.filter(\.isUppercase).count
+            let innerUppercase = token.dropFirst().contains { $0.isUppercase }
+            let hasDigit = token.contains { $0.isNumber }
+            // Acronyms (SEO), camelCase (HotkeyController) and names with
+            // digits (GPT5) are worth teaching; plain capitalised words are not.
+            let isAcronym = uppercase >= 2 && letters.count <= 8 && uppercase == letters.count
+            return isAcronym || innerUppercase || (hasDigit && uppercase > 0) ? token : nil
+        }
+    }
+
+    // MARK: Recording bar
+
+    func setRecordingBarCompact(_ compact: Bool) {
+        recordingBarIsCompact = compact
+        if let recordingBarStyleHandler {
+            recordingBarStyleHandler(compact)
+        } else {
+            UserDefaults.standard.set(compact, forKey: "floatingBarIsCompact")
+        }
+        showStatus(compact ? "Recording bar set to bubble" : "Recording bar set to flow bar")
+    }
+
+    var diagnosticIssueCount: Int {
+        guard let info = diagnosticInfo else {
+            return 0
+        }
+        return [
+            info.accessibilityStatus == "Granted",
+            info.inputMonitoringStatus == "Granted",
+            info.hotkeyStatus.contains("Active")
+        ].filter { !$0 }.count
+    }
+
+    func copyLastTranscript() {
+        guard let record = historyRecords.first else {
+            showStatus("No dictation yet", isError: true)
+            return
+        }
+        copy(record)
+    }
+
     func copy(_ record: DictationRecord) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(record.finalText, forType: .string)
@@ -334,6 +449,7 @@ final class SettingsWindowController: NSWindowController {
     var onOpenDiagnosticLog: (() -> Void)?
     var onRetryHotkeys: (() -> Void)?
     var onInstallUpdate: ((LocalFlowAvailableUpdate) -> Void)?
+    var onSetRecordingBarCompact: ((Bool) -> Void)?
     var onWindowClosed: (() -> Void)?
 
     private let model: LocalFlowHubModel
@@ -461,6 +577,9 @@ final class SettingsWindowController: NSWindowController {
         }
         model.installUpdateHandler = { [weak self] update in
             self?.onInstallUpdate?(update)
+        }
+        model.recordingBarStyleHandler = { [weak self] compact in
+            self?.onSetRecordingBarCompact?(compact)
         }
     }
 
