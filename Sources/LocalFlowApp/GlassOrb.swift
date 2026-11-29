@@ -158,6 +158,37 @@ enum GlassOrbRenderer {
         }
     }
 
+    /// Builds a `Canvas` renderer outside any actor.
+    ///
+    /// SwiftUI is allowed to call a canvas renderer from its
+    /// `com.apple.SwiftUI.AsyncRenderer` thread: always with
+    /// `rendersAsynchronously`, and whenever an animation has to keep running
+    /// while the main thread is busy (starting a recording is such a moment).
+    /// A closure written inline in a view's `body` is inferred `@MainActor`,
+    /// and a Swift 6 build traps as soon as such a closure runs off the main
+    /// thread, which quits the app. Forming the closure here keeps it
+    /// nonisolated; it only captures `Sendable` values and `draw` touches no
+    /// actor state.
+    static func makeRenderer(
+        theme: OrbTheme,
+        time: TimeInterval,
+        cursor: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        interaction: CGFloat = 0,
+        energy: CGFloat = 0
+    ) -> @Sendable (inout GraphicsContext, CGSize) -> Void {
+        { context, size in
+            draw(
+                in: &context,
+                size: size,
+                theme: theme,
+                time: time,
+                cursor: cursor,
+                interaction: interaction,
+                energy: energy
+            )
+        }
+    }
+
     static func draw(
         in context: inout GraphicsContext,
         size: CGSize,
@@ -442,16 +473,16 @@ struct GlassOrbView: View {
                 paused: !isAnimating || reduceMotion
             )
         ) { timeline in
-            Canvas(opaque: false, rendersAsynchronously: true) { context, size in
-                GlassOrbRenderer.draw(
-                    in: &context,
-                    size: size,
+            Canvas(
+                opaque: false,
+                rendersAsynchronously: true,
+                renderer: GlassOrbRenderer.makeRenderer(
                     theme: theme,
                     time: isAnimating && !reduceMotion
                         ? timeline.date.timeIntervalSinceReferenceDate
                         : 4.2
                 )
-            }
+            )
         }
         .frame(width: diameter, height: diameter)
         .accessibilityHidden(true)

@@ -931,17 +931,14 @@ struct ReferenceLiquidOrbSurface: View {
         Canvas(
             opaque: false,
             colorMode: .extendedLinear,
-            rendersAsynchronously: true
-        ) { context, size in
-            GlassOrbRenderer.draw(
-                in: &context,
-                size: size,
+            rendersAsynchronously: true,
+            renderer: GlassOrbRenderer.makeRenderer(
                 theme: theme,
                 time: TimeInterval(motion.phase),
                 cursor: motion.cursor,
                 interaction: motion.interactionStrength
             )
-        }
+        )
     }
 }
 

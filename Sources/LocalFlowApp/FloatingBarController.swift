@@ -1429,17 +1429,14 @@ final class FloatingBarView: NSView {
             return
         }
         lastOrbGlassRender = now
-        let theme = orbTheme
         let renderer = ImageRenderer(
-            content: Canvas { context, canvasSize in
-                GlassOrbRenderer.draw(
-                    in: &context,
-                    size: canvasSize,
-                    theme: theme,
+            content: Canvas(
+                renderer: GlassOrbRenderer.makeRenderer(
+                    theme: orbTheme,
                     time: time,
                     energy: energy
                 )
-            }
+            )
             .frame(width: size.width, height: size.height)
         )
         renderer.scale = window?.backingScaleFactor ?? 2
