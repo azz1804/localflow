@@ -125,7 +125,27 @@ fi
 
 trap - EXIT
 
+relaunch_app() {
+  local attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if open "$DEST_APP" --args --show-dashboard 2>/dev/null; then
+      sleep 2
+      if pgrep -x LocalFlow >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 1.5
+  done
+  return 1
+}
+
 if [[ "${LOCALFLOW_SKIP_LAUNCH:-0}" != "1" ]]; then
-  open "$DEST_APP" --args --show-dashboard
+  # Right after the previous instance quits, Launch Services can refuse to
+  # start the app again (error -600), and a launch that still sees the old
+  # instance exits at once. Either way an in-app update used to leave users
+  # without LocalFlow, so retry until the new instance is actually running.
+  if ! relaunch_app; then
+    echo "LocalFlow is installed but did not restart; open it from $DEST_DIR." >&2
+  fi
 fi
 echo "$DEST_APP"

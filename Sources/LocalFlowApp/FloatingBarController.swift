@@ -1434,7 +1434,11 @@ final class FloatingBarView: NSView {
                 renderer: GlassOrbRenderer.makeRenderer(
                     theme: orbTheme,
                     time: time,
-                    energy: energy
+                    energy: energy,
+                    // The bubble window is barely larger than the orb: a glow
+                    // would be cropped by its square edges and outlined by the
+                    // window shadow, which made the bubble look square.
+                    showsGlow: presentationMode != .compact
                 )
             )
             .frame(width: size.width, height: size.height)
@@ -2508,10 +2512,12 @@ final class FloatingBarView: NSView {
         let voicePulse = reduceMotion
             ? 0
             : sin(phase * 8.2) * voiceEnergy * 0.026
-        let scale = 1
-            + voiceEnergy * 0.17
-            + motion.interactionStrength * 0.08
-            + voicePulse
+        let scale = Self.orbScale(
+            voiceEnergy: voiceEnergy,
+            interaction: motion.interactionStrength,
+            voicePulse: voicePulse,
+            presentation: presentationMode
+        )
         orbContainerLayer.transform = CATransform3DMakeScale(
             scale,
             scale,
@@ -2528,6 +2534,26 @@ final class FloatingBarView: NSView {
         applyOrbLiquidMotion(motion)
         renderGlassOrb(time: phase, energy: voiceEnergy, force: false)
         CATransaction.commit()
+    }
+
+    /// The bubble's window is 58 pt and its orb 46 pt, so the orb may grow by
+    /// 20% at most before the window's square edges slice it.
+    static let maximumCompactOrbScale: CGFloat = 1.2
+
+    static func orbScale(
+        voiceEnergy: CGFloat,
+        interaction: CGFloat,
+        voicePulse: CGFloat,
+        presentation: FloatingBarPresentationMode
+    ) -> CGFloat {
+        let scale = 1
+            + voiceEnergy * 0.17
+            + interaction * 0.08
+            + voicePulse
+        guard presentation == .compact else {
+            return scale
+        }
+        return min(scale, maximumCompactOrbScale)
     }
 
     private func applyOrbLiquidMotion(_ motion: LiquidOrbMotionSample) {

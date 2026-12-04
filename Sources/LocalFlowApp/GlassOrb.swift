@@ -174,7 +174,8 @@ enum GlassOrbRenderer {
         time: TimeInterval,
         cursor: CGPoint = CGPoint(x: 0.5, y: 0.5),
         interaction: CGFloat = 0,
-        energy: CGFloat = 0
+        energy: CGFloat = 0,
+        showsGlow: Bool = true
     ) -> @Sendable (inout GraphicsContext, CGSize) -> Void {
         { context, size in
             draw(
@@ -184,10 +185,15 @@ enum GlassOrbRenderer {
                 time: time,
                 cursor: cursor,
                 interaction: interaction,
-                energy: energy
+                energy: energy,
+                showsGlow: showsGlow
             )
         }
     }
+
+    /// Radius, as a fraction of the sphere diameter, where the glow starts.
+    /// It sits under the sphere so the two blend at the rim.
+    static let glowInnerRadiusFraction: CGFloat = 0.46
 
     static func draw(
         in context: inout GraphicsContext,
@@ -196,7 +202,8 @@ enum GlassOrbRenderer {
         time: TimeInterval,
         cursor: CGPoint = CGPoint(x: 0.5, y: 0.5),
         interaction: CGFloat = 0,
-        energy: CGFloat = 0
+        energy: CGFloat = 0,
+        showsGlow: Bool = true
     ) {
         let energy = max(0, min(1, energy))
         let profile = Self.profile(for: theme.material)
@@ -210,14 +217,40 @@ enum GlassOrbRenderer {
         )
         let spherePath = Path(ellipseIn: sphere)
 
-        // Outer glow, breathing slowly.
-        let glowPulse = 0.85 + 0.15 * sin(time * 2 * .pi / 6)
-        context.drawLayer { glow in
-            glow.addFilter(.blur(radius: diameter * 0.08))
-            glow.fill(
-                Path(ellipseIn: sphere.insetBy(dx: -diameter * 0.04, dy: -diameter * 0.04)),
-                with: .color(theme.secondary.color.opacity(min(1, profile.glow * 0.42 * glowPulse * (1 + Double(energy) * 1.2))))
+        // Outer glow, breathing slowly. It is a radial gradient that reaches
+        // zero on the circle inscribed in the canvas: a blurred fill spread
+        // past the canvas edges, which cut it into a visible square.
+        if showsGlow {
+            let glowPulse = 0.85 + 0.15 * sin(time * 2 * .pi / 6)
+            let glowAlpha = min(
+                1,
+                profile.glow * 0.42 * glowPulse * (1 + Double(energy) * 1.2)
             )
+            let innerRadius = diameter * glowInnerRadiusFraction
+            // A little inside the edge so antialiasing leaves no trace on it.
+            let outerRadius = min(size.width, size.height) / 2 * 0.97
+            if outerRadius > innerRadius {
+                let glowColor = theme.secondary.color
+                context.fill(
+                    Path(ellipseIn: CGRect(
+                        x: center.x - outerRadius,
+                        y: center.y - outerRadius,
+                        width: outerRadius * 2,
+                        height: outerRadius * 2
+                    )),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: glowColor.opacity(glowAlpha), location: 0),
+                            .init(color: glowColor.opacity(glowAlpha * 0.55), location: 0.3),
+                            .init(color: glowColor.opacity(glowAlpha * 0.16), location: 0.68),
+                            .init(color: glowColor.opacity(0), location: 1)
+                        ]),
+                        center: center,
+                        startRadius: innerRadius,
+                        endRadius: outerRadius
+                    )
+                )
+            }
         }
 
         context.drawLayer { orb in
